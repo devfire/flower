@@ -403,7 +403,6 @@ pub fn App() -> impl IntoView {
             save(&st_confirm);
             reset_round_walk.run(());
         }
-        PendingConfirm::ResetPrep(side) => reset_prep(side),
     });
 
     view! {
@@ -442,7 +441,7 @@ pub fn App() -> impl IntoView {
                 running,
                 timer_bank,
                 prep_running,
-                pending_confirm,
+                reset_prep: Callback::new(reset_prep),
                 set_step,
                 toggle_timer,
                 reset_speech,

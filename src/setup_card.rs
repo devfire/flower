@@ -1,6 +1,5 @@
 //! Round setup card: topic/teams, guide bubble, speech + prep timers.
 
-use crate::confirm::PendingConfirm;
 use crate::guide::{GUIDE, GuideStep};
 use crate::model::Side;
 use crate::shorthand::{InsertCtx, TextTarget};
@@ -21,7 +20,7 @@ pub(crate) struct SetupProps<F, G, H> {
     pub(crate) running: RwSignal<bool>,
     pub(crate) timer_bank: RwSignal<TimerBank>,
     pub(crate) prep_running: RwSignal<Option<Side>>,
-    pub(crate) pending_confirm: RwSignal<Option<PendingConfirm>>,
+    pub(crate) reset_prep: Callback<Side>,
     pub(crate) set_step: Callback<usize>,
     pub(crate) toggle_timer: F,
     pub(crate) reset_speech: G,
@@ -49,7 +48,7 @@ where
         running,
         timer_bank,
         prep_running,
-        pending_confirm,
+        reset_prep,
         set_step,
         toggle_timer,
         reset_speech,
@@ -153,9 +152,8 @@ where
                                         format!("Pro · {} · {action}", fmt_time(timer_bank.get().prep_secs(Side::Pro)))
                                     }}
                                 </button>
-                                <button class="btn btn-chip prep-reset" title="Reset only Pro prep back to 3:00" aria-label="Reset only Pro prep back to 3:00" aria-haspopup="dialog"
-                                    aria-expanded=move || if pending_confirm.get() == Some(PendingConfirm::ResetPrep(Side::Pro)) { "true" } else { "false" }
-                                    on:click=move |_| pending_confirm.set(Some(PendingConfirm::ResetPrep(Side::Pro)))>"↺"</button>
+                                <button class="btn btn-chip prep-reset" title="Reset only Pro prep back to 3:00" aria-label="Reset only Pro prep back to 3:00"
+                                    on:click=move |_| reset_prep.run(Side::Pro)>"↺"</button>
                             </div>
                             <div class="prep-group">
                                 <button class="btn btn-chip btn-con prep-main" class:chip-on=move || prep_running.get() == Some(Side::Con)
@@ -166,9 +164,8 @@ where
                                         format!("Con · {} · {action}", fmt_time(timer_bank.get().prep_secs(Side::Con)))
                                     }}
                                 </button>
-                                <button class="btn btn-chip prep-reset" title="Reset only Con prep back to 3:00" aria-label="Reset only Con prep back to 3:00" aria-haspopup="dialog"
-                                    aria-expanded=move || if pending_confirm.get() == Some(PendingConfirm::ResetPrep(Side::Con)) { "true" } else { "false" }
-                                    on:click=move |_| pending_confirm.set(Some(PendingConfirm::ResetPrep(Side::Con)))>"↺"</button>
+                                <button class="btn btn-chip prep-reset" title="Reset only Con prep back to 3:00" aria-label="Reset only Con prep back to 3:00"
+                                    on:click=move |_| reset_prep.run(Side::Con)>"↺"</button>
                             </div>
                         </div>
                         <div class="step-nav">

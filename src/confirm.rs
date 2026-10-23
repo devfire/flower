@@ -1,6 +1,5 @@
 //! In-UI confirmation for destructive actions.
 
-use crate::model::Side;
 use leptos::prelude::*;
 /// Destructive actions that ask in the shared in-UI dialog before
 /// running, instead of the native `window.confirm` (which appears
@@ -9,7 +8,6 @@ use leptos::prelude::*;
 pub(crate) enum PendingConfirm {
     NewRound,
     ExampleRound,
-    ResetPrep(Side),
 }
 
 impl PendingConfirm {
@@ -17,8 +15,6 @@ impl PendingConfirm {
         match self {
             Self::NewRound => "Start a brand-new round?",
             Self::ExampleRound => "Load the example round?",
-            Self::ResetPrep(Side::Pro) => "Reset Pro prep?",
-            Self::ResetPrep(Side::Con) => "Reset Con prep?",
         }
     }
 
@@ -28,12 +24,6 @@ impl PendingConfirm {
                 "This clears the current flow and resets both prep timers. It can't be undone."
             }
             Self::ExampleRound => "This replaces the current flow. It can't be undone.",
-            Self::ResetPrep(Side::Pro) => {
-                "This resets only Pro prep back to 3:00. Con prep is untouched."
-            }
-            Self::ResetPrep(Side::Con) => {
-                "This resets only Con prep back to 3:00. Pro prep is untouched."
-            }
         }
     }
 
@@ -41,7 +31,6 @@ impl PendingConfirm {
         match self {
             Self::NewRound => "Keep current round",
             Self::ExampleRound => "Keep current flow",
-            Self::ResetPrep(_) => "Keep prep time",
         }
     }
 
@@ -49,8 +38,6 @@ impl PendingConfirm {
         match self {
             Self::NewRound => "Start new round",
             Self::ExampleRound => "Load example round",
-            Self::ResetPrep(Side::Pro) => "Reset Pro prep",
-            Self::ResetPrep(Side::Con) => "Reset Con prep",
         }
     }
 }
