@@ -1,7 +1,7 @@
 # Project instructions
 - always activate the project via serena mcp
 - use serena mcp for all targeted reads and writes
-- when writing new rust code, ensure `rust-advanced-patterns` and `rust-defensive-programming` skills are used
+- when writing new rust code, ensure `rust-advanced-patterns`, `rust-defensive-programming`, and `rust-resilient-services` skills are used
 - keep new code to 500 LOCs or less per module
 - upon completion, make sure to run `cargo clippy --workspace --all-targets -- -Dclippy::pedantic`
 - commit your work once done
