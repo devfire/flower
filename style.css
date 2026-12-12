@@ -208,8 +208,12 @@ button, input, textarea { font: inherit; color: inherit; }
 .legend-chip { background: #f7fbff; border: 2px solid var(--border); border-radius: 999px; padding: 3px 10px; font-size: .8rem; }
 /* Top padding must clear the .fh-badge, which hangs 11px above the active
    header, plus its translateY(-2px) lift — overflow-x: auto otherwise
-   clips both at the scroll container's top edge. */
-.flow-scroll { overflow-x: auto; border-radius: 16px; padding: 14px 0 6px; max-width: 100%; }
+   clips both at the scroll container's top edge. Inline padding gives
+   the leftmost column (the Constructive header/cells, flush at the
+   scroll origin since the title track was removed) room for the
+   .fh-now outline (3px + 1px offset) and .cell-now shadow, which
+   otherwise clip at the container's left/right edges. */
+.flow-scroll { overflow-x: auto; border-radius: 16px; padding: 14px 8px 6px; max-width: 100%; }
 .flow-grid { display: grid; gap: clamp(6px, .6vw, 10px); width: 100%; min-width: 64rem; }
 .flow-grid > * { min-width: 0; }
 .fh {
