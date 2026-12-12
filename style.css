@@ -265,6 +265,40 @@ button.fh-click { border: 2px solid transparent; cursor: pointer; text-align: le
   font-weight: 600; line-height: 1.4; width: 100%;
 }
 .cell textarea:focus { outline: none; }
+.items { display: flex; flex-direction: column; gap: 4px; min-height: 62px; }
+.item {
+  display: flex; gap: 4px; align-items: flex-start; border-radius: 10px;
+  padding: 2px 3px; margin: 0 -3px;
+}
+.item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cell .item-input {
+  resize: none; overflow: hidden; field-sizing: content; min-height: 1.4em; padding: 1px 0;
+}
+.item:focus-within { background: #f2f9ff; }
+.item-num {
+  flex: 0 0 auto; min-width: 1.4rem; height: 1.4rem; border: 1.5px solid var(--border);
+  background: #fff; border-radius: 999px; font-size: .68rem; font-weight: 900;
+  color: var(--muted); cursor: pointer; padding: 0 3px; margin-top: 1px;
+}
+.item-num:hover { border-color: var(--blue-deep); color: var(--fg); }
+.item-tools { display: flex; flex-direction: column; gap: 2px; opacity: .35; flex: 0 0 auto; }
+.item:hover .item-tools, .item:focus-within .item-tools { opacity: 1; }
+.item-tool {
+  border: 1.5px solid var(--border); background: #fff; border-radius: 999px;
+  font-size: .62rem; line-height: 1.2; padding: 2px 4px; cursor: pointer; color: var(--muted);
+}
+.item-tool:hover { border-color: var(--blue-deep); color: var(--fg); }
+.item-tool:disabled { opacity: .35; cursor: default; }
+.item-tool.item-tool-on { background: var(--fg); color: #fff; border-color: var(--fg); }
+.reply-chip {
+  align-self: flex-start; border: 1.5px solid #b7791f; background: #ffedb8; color: #7a4d08;
+  border-radius: 999px; font-size: .66rem; font-weight: 800; padding: 1px 7px; cursor: pointer;
+}
+.item-linked { background: #fff3b8; box-shadow: 0 0 0 2px #e8c832; }
+.item-dropped .item-input { text-decoration: line-through; text-decoration-color: #b9c4f5; }
+.item-key { background: #fff8d6; }
+.item-extended { background: #eefbf3; }
+.item-print { display: none; }
 .cell:focus-within { border-color: var(--blue-deep); }
 .cell-arrow {
   position: absolute; left: -13px; top: 16px; z-index: 2; color: var(--blue-deep);
@@ -369,7 +403,6 @@ button.fh-click { border: 2px solid transparent; cursor: pointer; text-align: le
    columns; give the type a little more room. */
 @media (min-width: 1920px) {
   body { font-size: 1.06rem; }
-  .cell textarea { min-height: 76px; }
 }
 @media (max-width: 1180px) {
   .setup-layout { grid-template-columns: minmax(0, 1fr) 380px; }
@@ -396,7 +429,6 @@ button.fh-click { border: 2px solid transparent; cursor: pointer; text-align: le
   .tab-arrow { display: none; }
   .winner-btn { flex: 1 1 120px; }
   .ballot-actions .btn, .hero-actions .btn { flex: 1 1 auto; }
-  .cell textarea { min-height: 54px; }
   .timer-digits { font-size: 1.7rem; }
   .step-nav .btn { flex: 1 1 auto; }
 }
@@ -431,9 +463,9 @@ button.fh-click { border: 2px solid transparent; cursor: pointer; text-align: le
   /* Textareas print only their visible viewport — hide them and show
      the static print copies, which expand to the full text. */
   .cell textarea, .big-notes, .fr-title input { display: none !important; }
-  .cell-print {
+  .item-print {
     display: block; white-space: pre-wrap; overflow-wrap: break-word;
-    font-weight: 600; line-height: 1.35; font-size: 8pt; min-height: 34px;
+    font-weight: 600; line-height: 1.35; font-size: 8pt;
   }
   .title-print {
     display: block; white-space: pre-wrap; overflow-wrap: break-word;

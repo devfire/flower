@@ -364,20 +364,40 @@ pub fn summary_prompt(round: &RoundData) -> String {
     for (rows, side) in [(&round.pro_rows, "Pro"), (&round.con_rows, "Con")] {
         let _ = writeln!(prompt, "\n{side} sheet (their arguments, top to bottom):");
         for row in rows {
+            // Reply targets by id, labelled as the judge sees them:
+            // "{speech} #{n}" within this row.
+            let mut labels: std::collections::HashMap<u64, String> =
+                std::collections::HashMap::new();
+            for (col, cell) in row.cells.iter().enumerate() {
+                for (index, item) in cell.materialised_items().iter().enumerate() {
+                    if item.id != 0 {
+                        labels.insert(item.id, format!("{} #{}", SPEECH_COLS[col].full, index + 1));
+                    }
+                }
+            }
             let mut cells = String::new();
             for &col in &round.speaking_order.column_order() {
                 if let Some(cell) = row.cells.get(col) {
-                    let text = cell.text.trim();
-                    if !text.is_empty() {
-                        let mark = cell.mark.label();
+                    for (index, item) in cell.materialised_items().iter().enumerate() {
+                        let text = item.text.trim();
+                        if text.is_empty() {
+                            continue;
+                        }
+                        let mark = item.mark.label();
+                        let reply = item.reply_to_id.and_then(|id| labels.get(&id));
                         let _ = write!(
                             cells,
-                            "\n  - {}: {text}{}",
+                            "\n  - {} #{}: {text}{}{}",
                             SPEECH_COLS[col].full,
+                            index + 1,
                             if mark.is_empty() {
                                 String::new()
                             } else {
                                 format!(" [{mark}]")
+                            },
+                            match reply {
+                                Some(label) => format!(" (reply to {label})"),
+                                None => String::new(),
                             }
                         );
                     }
@@ -486,7 +506,10 @@ mod tests {
         assert!(prompt.contains("Resolved: The United States should ban single-use plastics."));
         assert!(prompt.contains("Pro sheet"));
         assert!(prompt.contains("C1: Oceans"));
-        assert!(prompt.contains("Pro Constructive: Plastic → oceans"));
+        assert!(prompt.contains("Pro Constructive #1: Plastic → oceans"));
+        // Separate attacks in one cell stay separate lines, numbered.
+        assert!(prompt.contains("Con Constructive #2: Turn: cleanup crews do not stop leaks"));
+        assert!(prompt.contains("Con Constructive #3: Impact defense"));
         assert!(prompt.contains("[➜ extended]"));
         assert!(prompt.contains("Winner: Pro"));
         assert!(prompt.contains("Notes: Con conceded only 9% is recycled"));

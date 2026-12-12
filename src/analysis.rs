@@ -82,17 +82,14 @@ fn row_display_name(row: &RowData, origin_col: usize) -> String {
         return title.to_owned();
     }
     if let Some(origin) = row.cells.get(origin_col)
-        && !origin.text.trim().is_empty()
+        && !origin.is_blank()
     {
-        return origin.text.trim().to_owned();
+        return origin.first_text();
     }
-    row.cells
-        .iter()
-        .find(|c| !c.text.trim().is_empty())
-        .map_or_else(
-            || "Unnamed argument".to_owned(),
-            |c| c.text.trim().to_owned(),
-        )
+    row.cells.iter().find(|c| !c.is_blank()).map_or_else(
+        || "Unnamed argument".to_owned(),
+        crate::model::CellData::first_text,
+    )
 }
 
 impl RowData {
@@ -130,7 +127,7 @@ impl RowData {
             .filter(|&(_, &col)| {
                 self.cells
                     .get(col)
-                    .is_some_and(|cell| cell.mark == Mark::Extended)
+                    .is_some_and(|cell| cell.has_mark(Mark::Extended))
             })
             .map(|(pos, _)| pos)
             .collect();
@@ -165,7 +162,7 @@ impl RowData {
             || self
                 .cells
                 .get(origin_col)
-                .is_some_and(|cell| !cell.text.trim().is_empty());
+                .is_some_and(|cell| !cell.is_blank());
         // The owner's speeches after Constructive + Rebuttal are its
         // Summary and Final Focus: the chances to answer an attack
         // on its own contention.
@@ -180,18 +177,14 @@ impl RowData {
             let Some(cell) = self.cells.get(col) else {
                 continue;
             };
-            if !cell.text.trim().is_empty()
-                || cell.mark != Mark::None
-                || !completed.contains(&col)
-                || !has_origin
-            {
+            if !cell.is_blank() || cell.is_marked() || !completed.contains(&col) || !has_origin {
                 continue;
             }
             let Some(col_pos) = order.position_of(col) else {
                 continue;
             };
             let attacked = self.cells.iter().enumerate().any(|(a, other)| {
-                !other.text.trim().is_empty()
+                !other.is_blank()
                     && SPEECH_COLS.get(a).is_some_and(|s| s.side != sheet)
                     && order
                         .position_of(a)
@@ -245,7 +238,7 @@ impl RoundData {
             let rebuttal_col = SpeakingOrder::rebuttal_col(answerer);
             let origin_pos = order.position_of(origin_col).unwrap_or(0);
             for row in rows {
-                let has_mark = |mark: Mark| row.cells.iter().any(|c| c.mark == mark);
+                let has_mark = |mark: Mark| row.cells.iter().any(|c| c.has_mark(mark));
                 let explicit = has_mark(Mark::Dropped);
                 let extended = has_mark(Mark::Extended);
                 let key = has_mark(Mark::Key);
@@ -264,8 +257,11 @@ impl RoundData {
                 if !completed.contains(&rebuttal_col) {
                     continue;
                 }
-                let origin = row.cells.get(origin_col).map_or("", |c| c.text.trim());
-                if origin.is_empty() {
+                let origin = row
+                    .cells
+                    .get(origin_col)
+                    .map_or_else(String::new, crate::model::CellData::joined_text);
+                if origin.trim().is_empty() {
                     continue;
                 }
                 // Any opponent box in a later speech counts, even in
@@ -278,7 +274,7 @@ impl RoundData {
                     eligible.contains(&col)
                         && order.position_of(col).is_some_and(|pos| pos > origin_pos)
                         && SPEECH_COLS.get(col).is_some_and(|s| s.side == answerer)
-                        && !cell.text.trim().is_empty()
+                        && !cell.is_blank()
                 });
                 if !has_answer {
                     dropped.push(DroppedArgument {
@@ -312,7 +308,7 @@ impl RoundData {
                     .speaking_order
                     .column_order()
                     .into_iter()
-                    .find(|&col| row.cells.get(col).is_some_and(|c| c.mark == mark))
+                    .find(|&col| row.cells.get(col).is_some_and(|c| c.has_mark(mark)))
                     .and_then(|col| SPEECH_COLS.get(col))
                     .map(|s| s.full)
                 {

@@ -1,6 +1,6 @@
 //! Save repair: parsing/normalising stored rounds and storage keys.
 
-use crate::model::{Mark, RoundData, RowData};
+use crate::model::{RoundData, RowData};
 
 impl RoundData {
     /// Parse a saved round, repairing anything a truncated, older, or
@@ -62,19 +62,70 @@ impl RoundData {
         // A repaired duplicate may itself have taken MAX, leaving no
         // usable next_id even though every id is now unique.
         self.next_id = self.next_id.max(max_id.checked_add(1)?);
+        self.normalise_items()?;
         Some(self)
+    }
+
+    /// Materialise legacy cells into sub-points, assign stable item ids
+    /// (fresh above every existing id), drop untouched placeholder items,
+    /// clear reply links to items that do not exist, and sync the legacy
+    /// text/mark fields. Returns None when the u64 item-id space is
+    /// exhausted (an item already holds `u64::MAX`), mirroring row ids.
+    fn normalise_items(&mut self) -> Option<()> {
+        use std::collections::HashSet;
+        let mut fresh = self
+            .pro_rows
+            .iter()
+            .chain(&self.con_rows)
+            .flat_map(|row| row.cells.iter())
+            .flat_map(crate::model::CellData::materialised_items)
+            .map(|item| item.id)
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)?;
+        let mut seen: HashSet<u64> = HashSet::new();
+        for row in self.pro_rows.iter_mut().chain(self.con_rows.iter_mut()) {
+            for cell in &mut row.cells {
+                if cell.items.is_empty() {
+                    cell.items = cell.materialised_items();
+                }
+                cell.items.retain(|item| !item.is_placeholder());
+                for item in &mut cell.items {
+                    if item.id == 0 || !seen.insert(item.id) {
+                        item.id = fresh;
+                        seen.insert(fresh);
+                        fresh = fresh.checked_add(1)?;
+                    }
+                }
+                cell.sync_legacy();
+            }
+        }
+        // Second pass: a reply to a missing (or pruned) item is dangling.
+        for row in self.pro_rows.iter_mut().chain(self.con_rows.iter_mut()) {
+            for cell in &mut row.cells {
+                for item in &mut cell.items {
+                    if item.reply_to_id.is_some_and(|id| !seen.contains(&id)) {
+                        item.reply_to_id = None;
+                    }
+                }
+            }
+        }
+        let max_item = seen.iter().max().copied().unwrap_or(0);
+        self.next_item_id = self.next_item_id.max(max_item.checked_add(1)?).max(fresh);
+        // stored next_item_id may exceed fresh when items were deleted in
+        // an earlier session; keeping it max prevents id reuse.
+        if self.next_item_id == 0 {
+            self.next_item_id = 1;
+        }
+        Some(())
     }
 
     /// True when nothing a judge typed or marked would be lost by replacing
     /// this round (whitespace alone does not count).
     pub fn is_empty(&self) -> bool {
         let blank = |s: &str| s.trim().is_empty();
-        let row_blank = |r: &RowData| {
-            blank(&r.title)
-                && r.cells
-                    .iter()
-                    .all(|c| blank(&c.text) && c.mark == Mark::None)
-        };
+        let row_blank =
+            |r: &RowData| blank(&r.title) && r.cells.iter().all(|c| c.is_blank() && !c.is_marked());
         blank(&self.topic)
             && blank(&self.pro_team)
             && blank(&self.con_team)

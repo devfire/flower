@@ -3,17 +3,132 @@
 //! snapshot is rebuilt (untracked) only when saving / exporting.
 
 use crate::model::{
-    CellData, DroppedArgument, Mark, RoundData, RowData, SPEECH_COLS, Side, SpeakingOrder,
+    ArgumentItem, CellData, DroppedArgument, ItemTag, Mark, RoundData, RowData, SPEECH_COLS, Side,
+    SpeakingOrder,
 };
 use leptos::prelude::*;
 
 pub use crate::persistence::{load_initial, save, save_progress};
 pub use crate::platform::{copy_text, now_ms, print_page, timer_expired_feedback, unlock_audio};
 
+/// One mini-block inside a cell, with its own signals so typing in one
+/// sub-point never re-renders its siblings (the old per-cell textarea
+/// isolation, one level down).
 #[derive(Clone, Copy)]
-pub struct CellState {
+pub struct ItemState {
+    pub id: u64,
     pub text: RwSignal<String>,
     pub mark: RwSignal<Mark>,
+    pub tag: RwSignal<Option<ItemTag>>,
+    pub reply_to_id: RwSignal<Option<u64>>,
+}
+
+impl ItemState {
+    fn from_data(item: &ArgumentItem, next_item_id: &mut u64) -> Self {
+        // Legacy/placeholder items arrive with id 0 (normalisation assigns
+        // real ids to persisted items, but blank cells are pruned there and
+        // re-materialised here): burn the next counter value so this item
+        // can be a reply target the moment text lands in it.
+        let id = if item.id == 0 {
+            let fresh = (*next_item_id).max(1);
+            *next_item_id = fresh.saturating_add(1);
+            fresh
+        } else {
+            item.id
+        };
+        Self {
+            id,
+            text: RwSignal::new(item.text.clone()),
+            mark: RwSignal::new(item.mark),
+            tag: RwSignal::new(item.tag),
+            reply_to_id: RwSignal::new(item.reply_to_id),
+        }
+    }
+
+    fn to_data(self, tracked: bool) -> ArgumentItem {
+        ArgumentItem {
+            id: self.id,
+            text: read_signal(self.text, tracked),
+            mark: read_signal(self.mark, tracked),
+            tag: read_signal(self.tag, tracked),
+            reply_to_id: read_signal(self.reply_to_id, tracked),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct CellState {
+    pub items: RwSignal<Vec<ItemState>>,
+}
+
+impl CellState {
+    fn from_data(cell: &CellData, next_item_id: &mut u64) -> Self {
+        let mut items: Vec<ItemState> = cell
+            .materialised_items()
+            .iter()
+            .map(|item| ItemState::from_data(item, next_item_id))
+            .collect();
+        if items.is_empty() {
+            items.push(ItemState::from_data(&ArgumentItem::default(), next_item_id));
+        }
+        Self {
+            items: RwSignal::new(items),
+        }
+    }
+
+    fn to_data(self, tracked: bool) -> CellData {
+        let items: Vec<ArgumentItem> = read_signal(self.items, tracked)
+            .iter()
+            .map(|item| item.to_data(tracked))
+            .filter(|item| !item.is_placeholder())
+            .collect();
+        CellData::from_items(items)
+    }
+
+    /// Tracked: any sub-point carries this mark (cell tint derivation).
+    #[must_use]
+    pub fn has_mark_tracked(&self, mark: Mark) -> bool {
+        self.items.get().iter().any(|item| item.mark.get() == mark)
+    }
+
+    /// Index of the sub-point with this id (untracked; event handlers).
+    #[must_use]
+    pub fn index_of(&self, id: u64) -> Option<usize> {
+        self.items
+            .get_untracked()
+            .iter()
+            .position(|item| item.id == id)
+    }
+
+    /// Insert a new sub-point after the item with this id (at the end
+    /// when absent). Returns the new item's index.
+    pub fn insert_after(&self, after_id: u64, item: ItemState) -> usize {
+        let mut index = self.items.get_untracked().len();
+        self.items.update(|items| {
+            let pos = items.iter().position(|existing| existing.id == after_id);
+            index = pos.map_or(items.len(), |pos| pos + 1);
+            items.insert(index, item);
+        });
+        index
+    }
+
+    /// Remove a sub-point; never removes the last one (a cell always shows
+    /// at least its placeholder). Returns the id to focus next.
+    pub fn remove(&self, id: u64) -> Option<u64> {
+        let items = self.items.get_untracked();
+        if items.len() <= 1 {
+            return items.first().map(|item| item.id);
+        }
+        let index = items.iter().position(|item| item.id == id)?;
+        let focus = if index == 0 {
+            items.get(1).map(|item| item.id)
+        } else {
+            items.get(index - 1).map(|item| item.id)
+        };
+        self.items
+            .update(|items| items.retain(|item| item.id != id));
+        focus
+    }
 }
 
 #[derive(Clone)]
@@ -24,20 +139,14 @@ pub struct RowState {
 }
 
 impl RowState {
-    fn from_data(data: &RowData) -> Self {
-        // Exhaustive destructure: a new `RowData` field is a compile
-        // error here until it is wired into a signal.
+    fn from_data(data: &RowData, next_item_id: &mut u64) -> Self {
         let RowData { id, title, cells } = data;
         Self {
             id: *id,
             title: RwSignal::new(title.clone()),
-            cells: cells.each_ref().map(|c| {
-                let CellData { text, mark } = c;
-                CellState {
-                    text: RwSignal::new(text.clone()),
-                    mark: RwSignal::new(*mark),
-                }
-            }),
+            cells: cells
+                .each_ref()
+                .map(|c| CellState::from_data(c, next_item_id)),
         }
     }
 
@@ -49,10 +158,7 @@ impl RowState {
         RowData {
             id: self.id,
             title: read_signal(self.title, tracked),
-            cells: self.cells.each_ref().map(|c| CellData {
-                text: read_signal(c.text, tracked),
-                mark: read_signal(c.mark, tracked),
-            }),
+            cells: self.cells.each_ref().map(|c| c.to_data(tracked)),
         }
     }
 
@@ -92,6 +198,7 @@ pub struct RoundState {
     pub winner: RwSignal<Option<Side>>,
     pub rfd: RwSignal<String>,
     pub next_id: RwSignal<u32>,
+    pub next_item_id: RwSignal<u64>,
     /// Row whose delete confirmation is open. One slot, so opening a
     /// second confirmation closes the first.
     pub deleting_row: RwSignal<Option<(Side, u32)>>,
@@ -126,18 +233,29 @@ impl RoundState {
             winner,
             rfd,
             next_id,
+            next_item_id,
         } = data;
+        let mut next_item_id = next_item_id;
+        let pro_rows = pro_rows
+            .iter()
+            .map(|row| RowState::from_data(row, &mut next_item_id))
+            .collect();
+        let con_rows = con_rows
+            .iter()
+            .map(|row| RowState::from_data(row, &mut next_item_id))
+            .collect();
         Self {
             topic: RwSignal::new(topic),
             pro_team: RwSignal::new(pro_team),
             con_team: RwSignal::new(con_team),
             speaking_order: RwSignal::new(speaking_order),
-            pro_rows: RwSignal::new(pro_rows.iter().map(RowState::from_data).collect()),
-            con_rows: RwSignal::new(con_rows.iter().map(RowState::from_data).collect()),
+            pro_rows: RwSignal::new(pro_rows),
+            con_rows: RwSignal::new(con_rows),
             notes: RwSignal::new(notes),
             winner: RwSignal::new(winner),
             rfd: RwSignal::new(rfd),
             next_id: RwSignal::new(next_id),
+            next_item_id: RwSignal::new(next_item_id),
             save_failed: RwSignal::new(false),
             deleting_row: RwSignal::new(None),
             recovery_notice: RwSignal::new(None),
@@ -167,6 +285,7 @@ impl RoundState {
             winner: None,
             rfd: String::new(),
             next_id: 0,
+            next_item_id: 0,
         }
         .dropped_arguments(guide_step)
     }
@@ -185,6 +304,7 @@ impl RoundState {
             winner: read_signal(self.winner, tracked),
             rfd: read_signal(self.rfd, tracked),
             next_id: read_signal(self.next_id, tracked),
+            next_item_id: read_signal(self.next_item_id, tracked),
         }
     }
 
@@ -217,6 +337,7 @@ impl RoundState {
             winner,
             rfd,
             next_id,
+            next_item_id,
             save_failed: _,
             deleting_row: _,
             recovery_notice: _,
@@ -231,6 +352,35 @@ impl RoundState {
         self.winner.set(winner.get_untracked());
         self.rfd.set(rfd.get_untracked());
         self.next_id.set(next_id.get_untracked());
+        self.next_item_id.set(next_item_id.get_untracked());
+    }
+
+    /// Fresh sub-point id, or None when the u64 space is exhausted
+    /// (refusing beats wrapping onto an id a reply may still point at).
+    #[must_use]
+    pub fn allocate_item_id(&self) -> Option<u64> {
+        let current = self.next_item_id.get_untracked().max(1);
+        let next = current.checked_add(1)?;
+        self.next_item_id.set(next);
+        Some(current)
+    }
+
+    /// A new sub-point state with a freshly allocated id.
+    #[must_use]
+    pub fn new_item_state(
+        &self,
+        text: &str,
+        mark: Mark,
+        tag: Option<ItemTag>,
+        reply_to_id: Option<u64>,
+    ) -> Option<ItemState> {
+        Some(ItemState {
+            id: self.allocate_item_id()?,
+            text: RwSignal::new(text.to_owned()),
+            mark: RwSignal::new(mark),
+            tag: RwSignal::new(tag),
+            reply_to_id: RwSignal::new(reply_to_id),
+        })
     }
 
     pub fn add_row(&self, side: Side) {
@@ -241,9 +391,18 @@ impl RoundState {
         let Some(next) = id.checked_add(1) else {
             return;
         };
+        // A fresh row also burns one placeholder id per cell; refuse the
+        // row (before consuming the row id) if those would exhaust u64.
+        let cell_count = u64::try_from(SPEECH_COLS.len()).unwrap_or(u64::MAX);
+        let item_start = self.next_item_id.get_untracked().max(1);
+        let Some(item_after) = item_start.checked_add(cell_count) else {
+            return;
+        };
         self.next_id.set(next);
-        self.rows(side)
-            .update(|rows| rows.push(RowState::from_data(&RowData::new(id, ""))));
+        let mut counter = item_start;
+        let row = RowState::from_data(&RowData::new(id, ""), &mut counter);
+        self.next_item_id.set(item_after.max(counter));
+        self.rows(side).update(|rows| rows.push(row));
         save(self);
     }
 
@@ -270,6 +429,7 @@ mod tests {
             winner: Some(Side::Con),
             rfd: "Con wins on weighing".to_owned(),
             next_id: 99,
+            next_item_id: 500,
         };
         data.pro_rows[0].cells[0].text = "pro cell".to_owned();
         data.pro_rows[0].cells[0].mark = Mark::Dropped;
@@ -289,6 +449,17 @@ mod tests {
         assert_eq!(actual.winner, expected.winner);
         assert_eq!(actual.rfd, expected.rfd);
         assert_eq!(actual.next_id, expected.next_id);
+        // next_item_id only grows (materialised placeholders burn ids that
+        // are pruned from the snapshot), so it must stay above the fixture
+        // and above every persisted item id, never exactly equal.
+        assert!(actual.next_item_id >= expected.next_item_id);
+        for row in actual.pro_rows.iter().chain(&actual.con_rows) {
+            for cell in &row.cells {
+                for item in &cell.items {
+                    assert!(actual.next_item_id > item.id, "item id reused");
+                }
+            }
+        }
         for (actual_rows, expected_rows) in [
             (&actual.pro_rows, &expected.pro_rows),
             (&actual.con_rows, &expected.con_rows),

@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 pub use crate::analysis::DroppedArgument;
+pub use crate::argument::{ArgumentItem, ItemTag};
 pub use crate::guide::{GUIDE, SPEECH_COLS, SpeakingOrder, sheet_for};
 pub use crate::round_save::{
     STORAGE_BACKUP_KEY, STORAGE_KEY, STORAGE_REVISION_KEY, next_revision, stored_revision,
@@ -63,8 +64,131 @@ impl Mark {
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct CellData {
+    /// Legacy single-box text, kept synced from items (joined with newlines)
+    /// so older builds can still read new saves. Never edited directly:
+    /// when items is non-empty it is the source of truth, otherwise this
+    /// (pre-sub-point saves) materialises into one item on load.
     pub text: String,
+    /// Legacy aggregated mark (Key > Extended > Dropped), synced from items.
     pub mark: Mark,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ArgumentItem>,
+}
+
+impl CellData {
+    /// Build from items, syncing the legacy fields so old builds and
+    /// text-only consumers see the same cell.
+    #[must_use]
+    pub fn from_items(items: Vec<ArgumentItem>) -> Self {
+        let mut cell = Self {
+            text: String::new(),
+            mark: Mark::None,
+            items,
+        };
+        cell.sync_legacy();
+        cell
+    }
+
+    /// Refresh the legacy fields from items. No-op when items is empty
+    /// (a legacy save not yet materialised keeps its own text/mark).
+    pub fn sync_legacy(&mut self) {
+        if self.items.is_empty() {
+            return;
+        }
+        self.text = self
+            .items
+            .iter()
+            .map(|item| item.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.mark = aggregate_mark(self.items.iter().map(|item| item.mark));
+    }
+
+    /// Items to edit/derive from: the real list, or the legacy box as one
+    /// item. The returned item has id 0 until normalisation assigns one.
+    #[must_use]
+    pub fn materialised_items(&self) -> Vec<ArgumentItem> {
+        if self.items.is_empty() {
+            let mut item = ArgumentItem::new(0, &self.text);
+            item.mark = self.mark;
+            vec![item]
+        } else {
+            self.items.clone()
+        }
+    }
+
+    /// Joined sub-point text (legacy fallback included).
+    #[must_use]
+    pub fn joined_text(&self) -> String {
+        if self.items.is_empty() {
+            self.text.clone()
+        } else {
+            self.items
+                .iter()
+                .map(|item| item.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+    }
+
+    /// Any effective sub-point (or the legacy box) carries this mark.
+    #[must_use]
+    pub fn has_mark(&self, mark: Mark) -> bool {
+        if self.items.is_empty() {
+            self.mark == mark
+        } else {
+            self.items.iter().any(|item| item.mark == mark)
+        }
+    }
+
+    /// Any effective mark at all (legacy fallback included).
+    #[must_use]
+    pub fn is_marked(&self) -> bool {
+        if self.items.is_empty() {
+            self.mark != Mark::None
+        } else {
+            self.items.iter().any(|item| item.mark != Mark::None)
+        }
+    }
+
+    /// No effective text (whitespace-only sub-points do not count).
+    #[must_use]
+    pub fn is_blank(&self) -> bool {
+        self.joined_text().trim().is_empty()
+    }
+
+    /// First non-blank sub-point text, trimmed, for display names.
+    #[must_use]
+    pub fn first_text(&self) -> String {
+        if self.items.is_empty() {
+            return self.text.trim().to_owned();
+        }
+        self.items
+            .iter()
+            .map(|item| item.text.trim())
+            .find(|text| !text.is_empty())
+            .map_or_else(String::new, str::to_owned)
+    }
+}
+
+/// Legacy single-mark view of many sub-point marks. Key wins (the round
+/// may hinge on it), then Extended, then Dropped.
+#[must_use]
+pub fn aggregate_mark(marks: impl Iterator<Item = Mark>) -> Mark {
+    let mut seen = Mark::None;
+    for mark in marks {
+        match mark {
+            Mark::Key => return Mark::Key,
+            Mark::Extended => seen = Mark::Extended,
+            Mark::Dropped => {
+                if seen != Mark::Extended {
+                    seen = Mark::Dropped;
+                }
+            }
+            Mark::None => {}
+        }
+    }
+    seen
 }
 
 /// Serde bridge for `RowData::cells`: saves may hold any number of cells,
@@ -167,6 +291,9 @@ pub struct RoundData {
     pub winner: Option<Side>,
     pub rfd: String,
     pub next_id: u32,
+    /// Next sub-point id; absent in pre-sub-point saves, which normalise
+    /// from the highest item id present (or 1 when there are none).
+    pub next_item_id: u64,
 }
 
 impl Default for RoundData {
@@ -182,6 +309,7 @@ impl Default for RoundData {
             winner: None,
             rfd: String::new(),
             next_id: 5,
+            next_item_id: 1,
         }
     }
 }
@@ -200,7 +328,13 @@ impl RoundData {
         // (💤 on its origin): its opponent cells record the absence.
         let mut pro1 = RowData::new(10, "C1: Oceans 🌊");
         "Plastic → oceans, harms sea life".clone_into(&mut pro1.cells[0].text);
-        "Con takeout: “cleanup crews handle it”".clone_into(&mut pro1.cells[1].text);
+        // Three separate attacks on C1, each its own sub-point: this is
+        // the cell the summary must answer item by item.
+        pro1.cells[1].items = vec![
+            ArgumentItem::new(0, "Con takeout: “cleanup crews handle it”"),
+            ArgumentItem::new(0, "Turn: cleanup crews do not stop leaks at source"),
+            ArgumentItem::new(0, "Impact defense: ocean harm is permanent"),
+        ];
         "Pro defend: cleanup ≠ stopping leaks at source".clone_into(&mut pro1.cells[2].text);
         "“Recycling fixes it” — only 9% recycled".clone_into(&mut pro1.cells[3].text);
         pro1.cells[3].mark = Mark::Extended;
@@ -241,7 +375,10 @@ impl RoundData {
         r.pro_rows = vec![pro1, pro2];
         r.con_rows = vec![con1, con2];
         r.next_id = 20;
-        r
+        // Materialise the legacy boxes above into sub-points (assigning
+        // stable item ids): the sample is the one place that shows
+        // multi-item cells, e.g. a rebuttal with separate attacks.
+        r.try_normalised().unwrap_or_default()
     }
 }
 
@@ -464,6 +601,45 @@ mod tests {
             panic!("MAX-1 save must load");
         };
         assert_eq!(loaded.next_id, u32::MAX);
+    }
+
+    #[test]
+    fn legacy_cells_materialise_into_sub_points_on_load() {
+        let Ok(loaded) = RoundData::from_saved_json(
+            r#"{"pro_rows":[{"id":7,"title":"C1","cells":[{"text":"kept","mark":"Key"}]}]}"#,
+        ) else {
+            panic!("legacy save must load");
+        };
+        let cell = &loaded.pro_rows[0].cells[0];
+        assert_eq!(cell.items.len(), 1);
+        assert_eq!(cell.items[0].text, "kept");
+        assert_eq!(cell.items[0].mark, Mark::Key);
+        assert_ne!(cell.items[0].id, 0, "normalisation assigns item ids");
+        assert_eq!(cell.text, "kept", "legacy text stays synced for old builds");
+        assert!(loaded.next_item_id > cell.items[0].id);
+    }
+
+    #[test]
+    fn duplicate_and_dangling_item_links_are_repaired_on_load() {
+        // Two items share id 5; the second also replies to a missing id 99.
+        let json = r#"{"next_item_id":3,"pro_rows":[{"id":7,"cells":[
+            {"items":[
+                {"id":5,"text":"first"},
+                {"id":5,"text":"second","reply_to_id":99},
+                {"id":6,"text":"third","reply_to_id":5}
+            ]}
+        ]}]}"#;
+        let Ok(loaded) = RoundData::from_saved_json(json) else {
+            panic!("save with duplicate item ids must load");
+        };
+        let items = &loaded.pro_rows[0].cells[0].items;
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].id, 5, "first occurrence keeps its id");
+        assert_ne!(items[1].id, 5, "duplicate gets a fresh id");
+        assert_eq!(items[1].reply_to_id, None, "dangling reply is cleared");
+        assert_eq!(items[2].reply_to_id, Some(5), "live reply survives");
+        assert!(loaded.next_item_id > items.iter().map(|i| i.id).max().unwrap_or(0));
+        assert_eq!(loaded.pro_rows[0].cells[0].text, "first\nsecond\nthird");
     }
 
     #[test]

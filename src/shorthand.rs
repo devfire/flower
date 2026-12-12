@@ -16,8 +16,16 @@ use wasm_bindgen::JsCast;
 /// Every text box a shorthand chip can write into.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextTarget {
-    FlowCell { side: Side, row_id: u32, col: usize },
-    RowTitle { side: Side, row_id: u32 },
+    FlowCell {
+        side: Side,
+        row_id: u32,
+        col: usize,
+        item_id: u64,
+    },
+    RowTitle {
+        side: Side,
+        row_id: u32,
+    },
     Topic,
     ProTeam,
     ConTeam,
@@ -32,8 +40,16 @@ impl TextTarget {
     #[must_use]
     pub fn id(self) -> String {
         match self {
-            Self::FlowCell { side, row_id, col } => {
-                format!("flow-{}-{row_id}-{col}", side.label().to_lowercase())
+            Self::FlowCell {
+                side,
+                row_id,
+                col,
+                item_id,
+            } => {
+                format!(
+                    "flow-{}-{row_id}-{col}-{item_id}",
+                    side.label().to_lowercase()
+                )
             }
             Self::RowTitle { side, row_id } => {
                 format!("title-{}-{row_id}", side.label().to_lowercase())
@@ -48,13 +64,24 @@ impl TextTarget {
 
     fn signal(self, state: &RoundState) -> Option<RwSignal<String>> {
         match self {
-            Self::FlowCell { side, row_id, col } => state
+            Self::FlowCell {
+                side,
+                row_id,
+                col,
+                item_id,
+            } => state
                 .rows(side)
                 .get_untracked()
                 .iter()
                 .find(|row| row.id == row_id)
                 .and_then(|row| row.cells.get(col))
-                .map(|cell| cell.text),
+                .and_then(|cell| {
+                    cell.items
+                        .get_untracked()
+                        .iter()
+                        .find(|item| item.id == item_id)
+                        .map(|item| item.text)
+                }),
             Self::RowTitle { side, row_id } => state
                 .rows(side)
                 .get_untracked()
@@ -132,7 +159,7 @@ pub fn inserted_text(text: &str, selection: Option<(usize, usize)>, sym: &str) -
 /// DOM selection offsets count UTF-16 code units; Rust strings index by
 /// byte. Convert both ways so carets survive emoji (most shorthand, and
 /// half the flow, is emoji).
-fn utf16_to_byte(text: &str, units: usize) -> usize {
+pub(crate) fn utf16_to_byte(text: &str, units: usize) -> usize {
     let mut used = 0usize;
     for (idx, ch) in text.char_indices() {
         if used >= units {
@@ -147,7 +174,7 @@ fn utf16_to_byte(text: &str, units: usize) -> usize {
     text.len()
 }
 
-fn byte_to_utf16(text: &str, byte: usize) -> usize {
+pub(crate) fn byte_to_utf16(text: &str, byte: usize) -> usize {
     text[..floor_char_boundary(text, byte)]
         .chars()
         .map(char::len_utf16)
