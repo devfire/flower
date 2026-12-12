@@ -88,6 +88,147 @@ fn row_display_name(row: &RowData, origin_col: usize) -> String {
     )
 }
 
+/// Mark summary for a cell in propagation analysis: an enum so
+/// "extended but unmarked" is unrepresentable.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum CellMarkSummary {
+    #[default]
+    Unmarked,
+    /// Marked (Dropped or Key), without Extended.
+    MarkedOther,
+    /// At least one sub-point is marked Extended (so also marked).
+    Extended,
+}
+
+impl CellMarkSummary {
+    #[must_use]
+    pub fn is_marked(self) -> bool {
+        self != Self::Unmarked
+    }
+
+    #[must_use]
+    pub fn is_extended(self) -> bool {
+        self == Self::Extended
+    }
+}
+
+/// Lightweight per-cell summary for `cell_propagations`: carries only
+/// the blank/mark state the derivation reads, without cloning sub-point text.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct CellSummary {
+    pub blank: bool,
+    pub mark: CellMarkSummary,
+}
+
+#[cfg(test)]
+impl CellSummary {
+    #[must_use]
+    pub fn from_cell_data(cell: &crate::model::CellData) -> Self {
+        let mark = if cell.has_mark(Mark::Extended) {
+            CellMarkSummary::Extended
+        } else if cell.is_marked() {
+            CellMarkSummary::MarkedOther
+        } else {
+            CellMarkSummary::Unmarked
+        };
+        Self {
+            blank: cell.is_blank(),
+            mark,
+        }
+    }
+}
+
+/// Compute auto-propagated visual state per canonical column from
+/// lightweight per-cell blank/mark summaries without heap allocations.
+#[must_use]
+pub fn cell_propagations(
+    cells: &[CellSummary; SPEECH_COLS.len()],
+    sheet: Side,
+    order: SpeakingOrder,
+    current_step: Option<usize>,
+) -> [CellPropagation; SPEECH_COLS.len()] {
+    let mut props = [CellPropagation::default(); SPEECH_COLS.len()];
+    let mut extended_span: Option<(usize, usize)> = None;
+    for (pos, col) in order.sheet_columns_iter(sheet).enumerate() {
+        if cells.get(col).is_some_and(|cell| cell.mark.is_extended()) {
+            extended_span = Some(match extended_span {
+                Some((start, _)) => (start, pos),
+                None => (pos, pos),
+            });
+        }
+    }
+    if let Some((start, end)) = extended_span {
+        for (pos, col) in order
+            .sheet_columns_iter(sheet)
+            .enumerate()
+            .skip(start)
+            .take(end - start + 1)
+        {
+            if let Some(prop) = props.get_mut(col) {
+                prop.thread = if pos == start && pos == end {
+                    ThreadPosition::Single
+                } else if pos == start {
+                    ThreadPosition::Start
+                } else if pos == end {
+                    ThreadPosition::End
+                } else {
+                    ThreadPosition::Middle
+                };
+            }
+        }
+    }
+    let Some(step) = current_step else {
+        return props;
+    };
+    let guide = order.guide();
+    let mut completed = [false; SPEECH_COLS.len()];
+    for g in guide.iter().take(step.min(guide.len())) {
+        if let Some(col) = g.flow_col
+            && let Some(slot) = completed.get_mut(col)
+        {
+            *slot = true;
+        }
+    }
+    let origin_col = SpeakingOrder::origin_col(sheet);
+    let origin_pos = order.position_of(origin_col).unwrap_or(0);
+    let has_origin = cells.get(origin_col).is_some_and(|cell| !cell.blank);
+    if !has_origin {
+        return props;
+    }
+    // The owner's speeches after Constructive + Rebuttal are its
+    // Summary and Final Focus: the chances to answer an attack
+    // on its own contention.
+    let defending = SPEECH_COLS
+        .iter()
+        .enumerate()
+        .filter(|(_, speech)| speech.side == sheet)
+        .map(|(col, _)| col)
+        .skip(2);
+    for col in defending {
+        let Some(cell) = cells.get(col) else {
+            continue;
+        };
+        if !cell.blank || cell.mark.is_marked() || !completed.get(col).copied().unwrap_or(false) {
+            continue;
+        }
+        let Some(col_pos) = order.position_of(col) else {
+            continue;
+        };
+        let attacked = cells.iter().enumerate().any(|(a, other)| {
+            !other.blank
+                && SPEECH_COLS.get(a).is_some_and(|s| s.side != sheet)
+                && order
+                    .position_of(a)
+                    .is_some_and(|pos| pos > origin_pos && pos < col_pos)
+        });
+        if attacked && let Some(prop) = props.get_mut(col) {
+            prop.unanswered = true;
+        }
+    }
+    props
+}
+
+#[cfg(test)]
 impl RowData {
     /// Auto-propagated state per canonical column for this row as
     /// shown on sheet, at guided walk step `current_step`
@@ -115,81 +256,8 @@ impl RowData {
         order: SpeakingOrder,
         current_step: Option<usize>,
     ) -> [CellPropagation; SPEECH_COLS.len()] {
-        let mut props = [CellPropagation::default(); SPEECH_COLS.len()];
-        let visible = order.sheet_columns(sheet);
-        let extended_positions: Vec<usize> = visible
-            .iter()
-            .enumerate()
-            .filter(|&(_, &col)| {
-                self.cells
-                    .get(col)
-                    .is_some_and(|cell| cell.has_mark(Mark::Extended))
-            })
-            .map(|(pos, _)| pos)
-            .collect();
-        if let (Some(&start), Some(&end)) = (extended_positions.first(), extended_positions.last())
-        {
-            for (pos, &col) in visible.iter().enumerate().skip(start).take(end - start + 1) {
-                if let Some(prop) = props.get_mut(col) {
-                    prop.thread = if pos == start && pos == end {
-                        ThreadPosition::Single
-                    } else if pos == start {
-                        ThreadPosition::Start
-                    } else if pos == end {
-                        ThreadPosition::End
-                    } else {
-                        ThreadPosition::Middle
-                    };
-                }
-            }
-        }
-        let Some(step) = current_step else {
-            return props;
-        };
-        let guide = order.guide();
-        let completed: Vec<usize> = guide
-            .iter()
-            .take(step.min(guide.len()))
-            .filter_map(|g| g.flow_col)
-            .collect();
-        let origin_col = SpeakingOrder::origin_col(sheet);
-        let origin_pos = order.position_of(origin_col).unwrap_or(0);
-        let has_origin = self
-            .cells
-            .get(origin_col)
-            .is_some_and(|cell| !cell.is_blank());
-        // The owner's speeches after Constructive + Rebuttal are its
-        // Summary and Final Focus: the chances to answer an attack
-        // on its own contention.
-        let defending: Vec<usize> = SPEECH_COLS
-            .iter()
-            .enumerate()
-            .filter(|(_, speech)| speech.side == sheet)
-            .map(|(col, _)| col)
-            .skip(2)
-            .collect();
-        for col in defending {
-            let Some(cell) = self.cells.get(col) else {
-                continue;
-            };
-            if !cell.is_blank() || cell.is_marked() || !completed.contains(&col) || !has_origin {
-                continue;
-            }
-            let Some(col_pos) = order.position_of(col) else {
-                continue;
-            };
-            let attacked = self.cells.iter().enumerate().any(|(a, other)| {
-                !other.is_blank()
-                    && SPEECH_COLS.get(a).is_some_and(|s| s.side != sheet)
-                    && order
-                        .position_of(a)
-                        .is_some_and(|pos| pos > origin_pos && pos < col_pos)
-            });
-            if attacked && let Some(prop) = props.get_mut(col) {
-                prop.unanswered = true;
-            }
-        }
-        props
+        let summaries = self.cells.each_ref().map(CellSummary::from_cell_data);
+        cell_propagations(&summaries, sheet, order, current_step)
     }
 }
 

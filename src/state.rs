@@ -2,6 +2,7 @@
 //! never re-creates DOM nodes or loses the caret. A plain `RoundData`
 //! snapshot is rebuilt (untracked) only when saving / exporting.
 
+use crate::analysis::{CellMarkSummary, CellPropagation, CellSummary, cell_propagations};
 use crate::model::{
     ArgumentItem, CellData, DroppedArgument, ItemTag, Mark, RoundData, RowData, SPEECH_COLS, Side,
     SpeakingOrder,
@@ -91,6 +92,30 @@ impl CellState {
         self.items.get().iter().any(|item| item.mark.get() == mark)
     }
 
+    /// Tracked blank/mark summary for propagation analysis: inspects
+    /// text signals in place via `.with` without cloning any `String`
+    /// or item `Vec`.
+    #[must_use]
+    pub fn summary_tracked(&self) -> CellSummary {
+        self.items.with(|items| {
+            let mut blank = true;
+            let mut mark = CellMarkSummary::Unmarked;
+            for item in items {
+                if blank && !item.text.with(|text| text.trim().is_empty()) {
+                    blank = false;
+                }
+                if mark != CellMarkSummary::Extended {
+                    match item.mark.get() {
+                        Mark::Extended => mark = CellMarkSummary::Extended,
+                        Mark::Dropped | Mark::Key => mark = CellMarkSummary::MarkedOther,
+                        Mark::None => {}
+                    }
+                }
+            }
+            CellSummary { blank, mark }
+        })
+    }
+
     /// Index of the sub-point with this id (untracked; event handlers).
     #[must_use]
     pub fn index_of(&self, id: u64) -> Option<usize> {
@@ -159,11 +184,17 @@ impl RowState {
         }
     }
 
-    /// Tracked snapshot of this row for derived views (auto-propagated
-    /// cell state): reading it subscribes the caller to every text and
-    /// mark signal on the row, exactly the inputs the derivation uses.
-    pub fn tracked_data(&self) -> RowData {
-        self.to_data(true)
+    /// Tracked auto-propagated cell state for this row: reads only each
+    /// cell's blank/mark summary without cloning sub-point text.
+    #[must_use]
+    pub fn cell_propagations_tracked(
+        &self,
+        sheet: Side,
+        order: SpeakingOrder,
+        current_step: Option<usize>,
+    ) -> [CellPropagation; SPEECH_COLS.len()] {
+        let summaries = self.cells.each_ref().map(CellState::summary_tracked);
+        cell_propagations(&summaries, sheet, order, current_step)
     }
 }
 
@@ -575,5 +606,69 @@ mod tests {
         item.text.set("still alive".to_owned());
         assert_eq!(item.text.get_untracked(), "still alive");
         assert_eq!(item.tag.get_untracked(), None);
+    }
+
+    #[test]
+    fn tracked_cell_propagations_match_full_derivation() {
+        let mut data = distinctive_round();
+        data.pro_rows[0].cells[3].text = "Con rebuttal attack".to_owned();
+        data.pro_rows[0].cells[4].mark = Mark::Extended;
+        data.pro_rows[0].cells[6].mark = Mark::Extended;
+        let state = RoundState::from_data(data.clone());
+        let pro_row = state.pro_rows.get_untracked()[0].clone();
+        let con_row = state.con_rows.get_untracked()[0].clone();
+        for order in [SpeakingOrder::ProFirst, SpeakingOrder::ConFirst] {
+            for step in [None, Some(0), Some(6), Some(7), Some(10)] {
+                assert_eq!(
+                    pro_row.cell_propagations_tracked(Side::Pro, order, step),
+                    data.pro_rows[0].cell_propagations(Side::Pro, order, step),
+                    "pro row {order:?} step {step:?}"
+                );
+                assert_eq!(
+                    con_row.cell_propagations_tracked(Side::Con, order, step),
+                    data.con_rows[0].cell_propagations(Side::Con, order, step),
+                    "con row {order:?} step {step:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn memoized_cell_propagations_retrack_after_first_item_clears() {
+        let root = Owner::new();
+        root.with(|| {
+            let mut data = RoundData::default();
+            data.pro_rows[0].cells[0].text = "Claim".to_owned();
+            data.pro_rows[0].cells[3].text = "Attack".to_owned();
+            let state = RoundState::from_data(data);
+            let row = state.pro_rows.get_untracked()[0].clone();
+            // Add a second sub-point to Pro Summary (col 4) so cell 4 has two items.
+            let first = row.cells[4].items.get_untracked()[0];
+            first.text.set("Answer 1".to_owned());
+            let Some(second) = state.new_item_state("Answer 2", Mark::None, None, None) else {
+                panic!("fresh id available");
+            };
+            row.cells[4].insert_after(first.id, second);
+
+            let prop_row = row.clone();
+            let memo = Memo::new(move |_| {
+                prop_row.cell_propagations_tracked(Side::Pro, SpeakingOrder::ProFirst, Some(7))
+            });
+            assert!(!memo.get_untracked()[4].unanswered);
+
+            // Clearing the first item must re-track the second item: cell is still non-blank.
+            first.text.set(String::new());
+            assert!(!memo.get_untracked()[4].unanswered);
+
+            // Clearing the second item now makes cell 4 blank -> unanswered.
+            second.text.set(String::new());
+            assert!(memo.get_untracked()[4].unanswered);
+
+            // Marking the second item Extended starts a thread and suppresses unanswered.
+            second.mark.set(Mark::Extended);
+            let props = memo.get_untracked();
+            assert!(!props[4].unanswered);
+            assert!(props[4].thread.on_thread());
+        });
     }
 }

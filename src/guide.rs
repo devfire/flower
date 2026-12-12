@@ -249,6 +249,22 @@ impl SpeakingOrder {
         }
     }
 
+    /// Iterator over canonical columns shown on `sheet`, in speaking order.
+    pub fn sheet_columns_iter(self, sheet: Side) -> impl Iterator<Item = usize> {
+        let first = self.first_speaker();
+        self.column_order().into_iter().filter(move |&col| {
+            let Some(speech) = SPEECH_COLS.get(col) else {
+                return false;
+            };
+            match col {
+                0 | 1 => speech.side == sheet,
+                2 | 3 => sheet != speech.side || speech.side != first,
+                4..=7 => true,
+                _ => false,
+            }
+        })
+    }
+
     /// Canonical columns shown on `sheet`, in speaking order. A
     /// Constructive appears only on its speaker's sheet; a Rebuttal
     /// always appears on the opponent's sheet (it answers that case)
@@ -258,28 +274,14 @@ impl SpeakingOrder {
     /// e.g. ProFirst/Pro = 0,3,4,5,6,7 and ConFirst/Con = 1,2,5,4,7,6.
     #[must_use]
     pub fn sheet_columns(self, sheet: Side) -> Vec<usize> {
-        let first = self.first_speaker();
-        self.column_order()
-            .into_iter()
-            .filter(|&col| {
-                let Some(speech) = SPEECH_COLS.get(col) else {
-                    return false;
-                };
-                match col {
-                    0 | 1 => speech.side == sheet,
-                    2 | 3 => sheet != speech.side || speech.side != first,
-                    4..=7 => true,
-                    _ => false,
-                }
-            })
-            .collect()
+        self.sheet_columns_iter(sheet).collect()
     }
 
     /// Position of `col` within `sheet`'s filtered columns, or
     /// `None` when that speech is not flowed on this sheet.
     #[must_use]
     pub fn sheet_position(self, sheet: Side, col: usize) -> Option<usize> {
-        self.sheet_columns(sheet).iter().position(|&c| c == col)
+        self.sheet_columns_iter(sheet).position(|c| c == col)
     }
 
     /// 1-based CSS grid column presenting `col` on `sheet`: the first

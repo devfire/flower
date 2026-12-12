@@ -145,6 +145,14 @@ fn FlowRow(
             let _ = button.focus();
         }
     });
+    // Single memoized propagation computation per row: `[CellPropagation; 8]`
+    // is `Copy + PartialEq`, so unchanged keystrokes suppress all 40
+    // downstream cell class/tag updates.
+    let prop_row = row.clone();
+    let propagation = Memo::new(move |_| {
+        let step = guide_step.map(|s| s.get());
+        prop_row.cell_propagations_tracked(side, speaking_order.get(), step)
+    });
     view! {
         <div class="row-del-wrap no-print" style=move || format!("grid-column: {}; grid-row: {};", speaking_order.get().sheet_columns(side).len() + 1, row_index + 1)
                 on:keydown=move |ev| {
@@ -186,12 +194,6 @@ fn FlowRow(
                     && current_col
                         .is_some_and(|signal| matches!(signal.get(), Some(cur) if cur != col))
             };
-            let prop_row = row.clone();
-            let propagation = Signal::derive(move || {
-                let step = guide_step.map(|s| s.get());
-                prop_row.tracked_data()
-                    .cell_propagations(side, speaking_order.get(), step)
-            });
             let cell_state = state.clone();
             view! {
                 <div class="cell" class:cell-now=is_now class:cell-dim=dim class:cell-hidden=is_hidden style=grid_style
