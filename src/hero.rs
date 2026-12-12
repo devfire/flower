@@ -30,8 +30,7 @@ pub(crate) fn hero_header(props: HeroProps) -> impl IntoView {
                 <div class="hero-text">
                     <h1>"Flow-er" <span class="hero-sub">"easy flowing for PF judges"</span></h1>
                     <p class="hero-tag">
-                        "New to flowing? Perfect — you're exactly who this is for. "
-                        "Follow the speech, follow the arrows ➜, and let Momo-chan's bubbles tell you what to write."
+                        "New to flowing? Perfect — you're exactly who this is for."
                     </p>
                 </div>
                 <div class="hero-actions no-print">
@@ -79,7 +78,7 @@ pub(crate) fn hero_header(props: HeroProps) -> impl IntoView {
                     <button class="btn btn-soft" aria-haspopup="dialog"
                         aria-expanded=move || if pending_confirm.get() == Some(PendingConfirm::NewRound) { "true" } else { "false" }
                         on:click=move |_| pending_confirm.set(Some(PendingConfirm::NewRound))>"New round"</button>
-                    <button class="btn btn-soft" on:click=move |_| print_page()>"🖨️ Print / save PDF"</button>
+                    <button class="btn btn-soft" on:click=move |_| print_page()>"Print"</button>
                 </div>
                 {move || openrouter_status.get().map(|status| view! { <p class="or-status no-print" role="status" aria-live="polite">{status}</p> })}
             </header>

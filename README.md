@@ -8,7 +8,7 @@ lay judges who want to flow but don't really know how yet. Based on the NSDA
 - ➜ **One column per speech**, answers written directly right of the argument they answer
 - 💤 **Blank box = dropped argument** (the ballot section spots these for you)
 - ⭐ **Extended / key-argument tags**, ⚖️ weighing prompts, speech + prep timers
-- 🐰 **Momo-chan suggestion bubbles** walk you through all 11 speeches/crossfires, one at a time
+- 🐰 **Suggestion bubbles** walk you through all 11 speeches/crossfires, one at a time
 - 🎯 **Focus mode** dims speeches that aren't happening right now
 - 📝 Notes and guided decision ballot
 - 🎀 **Resolution pre-filled** with the current NSDA Public Forum topic (extracted at build time into `topics.json`; a saved/typed topic is never overwritten — a newer NSDA wording is only offered, and the bundled fallback works offline)
