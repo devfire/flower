@@ -2,7 +2,7 @@
 
 use crate::argument::{ItemTag, detect_tag, parse_at_reply, split_at_byte};
 use crate::flow_helpers::{
-    ColLayout, flow_cell_id, focus_item, item_number, next_visible_col, remove_item,
+    ColLayout, GridRow, flow_cell_id, focus_item, item_number, next_visible_col, remove_item,
     reply_in_next_column, reply_target_id, selection_units, toggle_item_mark, utf16_to_byte,
 };
 use crate::model::{Mark, SPEECH_COLS, Side, SpeakingOrder};
@@ -46,6 +46,8 @@ pub(crate) fn FlowSheet(
     on_speech_click: Option<Callback<usize>>,
 ) -> impl IntoView {
     let rows = state.rows(side);
+    let row_state = state.clone();
+    let add_state = state;
     let sheet_class = match side {
         Side::Pro => "sheet sheet-pro",
         Side::Con => "sheet sheet-con",
@@ -64,7 +66,7 @@ pub(crate) fn FlowSheet(
                         let layout = ColLayout {
                             side,
                             col,
-                            grid_row: 1,
+                            grid_row: GridRow::Header,
                             speaking_order,
                             current_col,
                             focus_mode,
@@ -91,12 +93,12 @@ pub(crate) fn FlowSheet(
                         }
                     }).collect_view()}
 
-                    {let s = state.clone(); move || rows.get().into_iter().enumerate().map(|(idx, row)| {
-                        view! { <FlowRow state=s.clone() side=side row=row row_index=idx + 1 speaking_order=speaking_order current_col=current_col guide_step=guide_step focus_mode=focus_mode interactive=interactive /> }
-                    }).collect_view()}
+                    <For each=move || rows.get() key=|row| row.render_key let:row>
+                        <FlowRow state=row_state.clone() side=side row=row speaking_order=speaking_order current_col=current_col guide_step=guide_step focus_mode=focus_mode interactive=interactive />
+                    </For>
                 </div>
             </div>
-            <button class="btn btn-main add-row no-print" on:click={let s = state.clone(); move |_| s.add_row(side)}>
+            <button class="btn btn-main add-row no-print" on:click=move |_| add_state.add_row(side)>
                 "➕ Add an argument row"
             </button>
             <p class="sheet-tip no-print">
@@ -114,7 +116,6 @@ fn FlowRow(
     state: RoundState,
     side: Side,
     row: RowState,
-    row_index: usize,
     speaking_order: Signal<SpeakingOrder>,
     current_col: Option<Signal<Option<usize>>>,
     guide_step: Option<Signal<usize>>,
@@ -122,6 +123,15 @@ fn FlowRow(
     interactive: bool,
 ) -> impl IntoView {
     let row_id = row.id;
+    let render_key = row.render_key;
+    let rows = state.rows(side);
+    let row_index = Memo::new(move |_| {
+        rows.with(|rows| {
+            rows.iter()
+                .position(|existing| existing.render_key == render_key)
+                .map_or(1, |pos| pos + 1)
+        })
+    });
     // Hovered sub-point in this row: its reply link (and itself) tint.
     let highlighted_item = RwSignal::new(None::<u64>);
     // Inline delete confirmation, anchored to the ✕ below: the native
@@ -153,12 +163,12 @@ fn FlowRow(
         prop_row.cell_propagations_tracked(side, speaking_order.get(), step)
     });
     view! {
-        <div class="row-del-wrap no-print" style=move || format!("grid-column: {}; grid-row: {};", speaking_order.get().sheet_columns(side).len() + 1, row_index + 1)
+        <div class="row-del-wrap no-print" style=move || format!("grid-column: {}; grid-row: {};", speaking_order.get().sheet_columns(side).len() + 1, row_index.get() + 1)
                 on:keydown=move |ev| {
                     if ev.key() == "Escape" { close_confirm(); }
                 }>
                 <button class="row-del" class:row-del-armed=move || confirming_delete.get()
-                    title="Delete this argument row" aria-label=format!("Delete {} argument {} row", side.label(), row_index)
+                    title="Delete this argument row" aria-label=move || format!("Delete {} argument {} row", side.label(), row_index.get())
                     aria-expanded=move || if confirming_delete.get() { "true" } else { "false" }
                     on:click=move |_| {
                         deleting_row.update(|open| *open = if *open == Some(target) { None } else { Some(target) });
@@ -167,7 +177,7 @@ fn FlowRow(
                     let s = state.clone();
                     view! {
                         <div class="row-del-pop" role="alertdialog"
-                            aria-label=format!("Confirm deleting {} argument {}", side.label(), row_index)>
+                            aria-label=move || format!("Confirm deleting {} argument {}", side.label(), row_index.get())>
                             <span class="row-del-q">"Delete this row?"</span>
                             <span class="row-del-actions">
                                 <button class="row-del-confirm" on:click={let s = s.clone(); move |_| {
@@ -187,7 +197,7 @@ fn FlowRow(
             let layout = ColLayout {
                 side,
                 col,
-                grid_row: row_index + 1,
+                grid_row: GridRow::Argument(row_index),
                 speaking_order,
                 current_col,
                 focus_mode,
@@ -238,7 +248,7 @@ fn FlowRow(
                                 <div class="item-main">
                                     <textarea rows="1" class="item-input" id=item_dom_id
                                         placeholder=move || if tracked_index() == 0 { placeholder_for(side, col, speaking_order.get()) } else { "" }
-                                        aria-label=move || format!("{}, {} argument {}, sub-point {}", SPEECH_COLS[col].full, side.label(), row_index, tracked_index() + 1)
+                                        aria-label=move || format!("{}, {} argument {}, sub-point {}", SPEECH_COLS[col].full, side.label(), row_index.get(), tracked_index() + 1)
                                         prop:value=move || item.text.get()
                                         on:input={let s = state_i.clone(); let r = row_i.clone(); move |ev| {
                                             let text = event_target_value(&ev);

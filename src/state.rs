@@ -8,6 +8,13 @@ use crate::model::{
     SpeakingOrder,
 };
 use leptos::prelude::*;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Monotonic in-memory key for `RowState` instances. Persisted `RowData.id`
+/// values can repeat across `RoundState::replace` (e.g. "New round" reuses
+/// ids 1..4), so keying `<For>` on `render_key` keeps surviving rows mounted
+/// across add/remove while still remounting rows on a full round replace.
+static NEXT_ROW_KEY: AtomicU64 = AtomicU64::new(1);
 
 pub use crate::persistence::{load_initial, save, save_progress};
 pub use crate::platform::{copy_text, now_ms, print_page, timer_expired_feedback, unlock_audio};
@@ -159,6 +166,7 @@ impl CellState {
 #[derive(Clone)]
 pub struct RowState {
     pub id: u32,
+    pub render_key: u64,
     pub cells: [CellState; SPEECH_COLS.len()],
 }
 
@@ -167,6 +175,7 @@ impl RowState {
         let RowData { id, cells } = data;
         Self {
             id: *id,
+            render_key: NEXT_ROW_KEY.fetch_add(1, Ordering::SeqCst),
             cells: cells
                 .each_ref()
                 .map(|c| CellState::from_data(c, next_item_id)),
@@ -205,6 +214,22 @@ fn read_signal<T: Clone + Send + Sync + 'static>(signal: RwSignal<T>, tracked: b
     } else {
         signal.get_untracked()
     }
+}
+
+fn build_rows(
+    pro: &[RowData],
+    con: &[RowData],
+    next_item_id: &mut u64,
+) -> (Vec<RowState>, Vec<RowState>) {
+    let pro_rows = pro
+        .iter()
+        .map(|row| RowState::from_data(row, next_item_id))
+        .collect();
+    let con_rows = con
+        .iter()
+        .map(|row| RowState::from_data(row, next_item_id))
+        .collect();
+    (pro_rows, con_rows)
 }
 
 fn read_rows(rows: RwSignal<Vec<RowState>>, tracked: bool) -> Vec<RowData> {
@@ -285,14 +310,7 @@ impl RoundState {
             next_item_id,
         } = data;
         let mut next_item_id = next_item_id;
-        let pro_rows = pro_rows
-            .iter()
-            .map(|row| RowState::from_data(row, &mut next_item_id))
-            .collect();
-        let con_rows = con_rows
-            .iter()
-            .map(|row| RowState::from_data(row, &mut next_item_id))
-            .collect();
+        let (pro_rows, con_rows) = build_rows(&pro_rows, &con_rows, &mut next_item_id);
         Self {
             topic: RwSignal::new(topic),
             pro_team: RwSignal::new(pro_team),
@@ -412,19 +430,37 @@ impl RoundState {
     }
 
     pub fn replace(&self, data: RoundData) {
-        // An explicit replace (example / new round) is the judge choosing to
-        // discard the unreadable save, so it lifts the overwrite block.
-        self.recovery_notice.set(None);
-        self.deleting_row.set(None);
-        let fresh = self.with_owner(|| Self::from_data(data));
-        // Exhaustive destructure: a new `RoundState` field is a compile
-        // error here until it is copied (or deliberately not copied).
+        // Exhaustive destructure of `self`: a new `RoundState` field is a
+        // compile error here until it is updated (or deliberately kept).
         // `save_failed`/`recovery_notice` are session state, not round
         // data: a fresh round must not clear a save-failure warning, and
-        // `recovery_notice`/`deleting_row` were already cleared above.
-        // `owner` likewise stays: the fresh round above was minted
-        // under that same root owner, so its rows' signals belong to it.
+        // an explicit replace (example / new round) is the judge choosing
+        // to discard the unreadable save, lifting the overwrite block.
         let Self {
+            topic: topic_sig,
+            pro_team: pro_team_sig,
+            con_team: con_team_sig,
+            speaking_order: speaking_order_sig,
+            pro_rows: pro_rows_sig,
+            con_rows: con_rows_sig,
+            notes: notes_sig,
+            winner: winner_sig,
+            rfd: rfd_sig,
+            next_id: next_id_sig,
+            next_item_id: next_item_id_sig,
+            save_failed: _,
+            deleting_row,
+            recovery_notice,
+            owner: _,
+        } = self;
+
+        recovery_notice.set(None);
+        deleting_row.set(None);
+
+        let data = data.try_normalised().unwrap_or_default();
+        // Exhaustive destructure of `RoundData`: a new field is a compile
+        // error here until it is written into `self` below.
+        let RoundData {
             topic,
             pro_team,
             con_team,
@@ -435,23 +471,26 @@ impl RoundState {
             winner,
             rfd,
             next_id,
-            next_item_id,
-            save_failed: _,
-            deleting_row: _,
-            recovery_notice: _,
-            owner: _,
-        } = fresh;
-        self.topic.set(topic.get_untracked());
-        self.pro_team.set(pro_team.get_untracked());
-        self.con_team.set(con_team.get_untracked());
-        self.speaking_order.set(speaking_order.get_untracked());
-        self.pro_rows.set(pro_rows.get_untracked());
-        self.con_rows.set(con_rows.get_untracked());
-        self.notes.set(notes.get_untracked());
-        self.winner.set(winner.get_untracked());
-        self.rfd.set(rfd.get_untracked());
-        self.next_id.set(next_id.get_untracked());
-        self.next_item_id.set(next_item_id.get_untracked());
+            mut next_item_id,
+        } = data;
+
+        // Mint only the new row/cell/item signals under the round's root
+        // owner — never construct a throwaway `RoundState`, which would
+        // leak 14 orphaned top-level `RwSignal`s in the owner arena.
+        let (pro_rows, con_rows) =
+            self.with_owner(|| build_rows(&pro_rows, &con_rows, &mut next_item_id));
+
+        topic_sig.set(topic);
+        pro_team_sig.set(pro_team);
+        con_team_sig.set(con_team);
+        speaking_order_sig.set(speaking_order);
+        pro_rows_sig.set(pro_rows);
+        con_rows_sig.set(con_rows);
+        notes_sig.set(notes);
+        winner_sig.set(winner);
+        rfd_sig.set(rfd);
+        next_id_sig.set(next_id);
+        next_item_id_sig.set(next_item_id);
     }
 
     /// Run `f` under this round's root owner (see the `owner` field),
@@ -497,7 +536,7 @@ impl RoundState {
         }))
     }
 
-    pub fn add_row(&self, side: Side) {
+    fn add_row_local(&self, side: Side) {
         let id = self.next_id.get_untracked();
         // `next_id == u32::MAX` (a hand-edited save may set it) has no
         // successor: adding the row would panic on `id + 1` in debug or
@@ -517,11 +556,19 @@ impl RoundState {
         let row = self.with_owner(|| RowState::from_data(&RowData::new(id), &mut counter));
         self.next_item_id.set(item_after.max(counter));
         self.rows(side).update(|rows| rows.push(row));
+    }
+
+    pub fn add_row(&self, side: Side) {
+        self.add_row_local(side);
         save(self);
     }
 
-    pub fn remove_row(&self, side: Side, id: u32) {
+    fn remove_row_local(&self, side: Side, id: u32) {
         self.rows(side).update(|rows| rows.retain(|r| r.id != id));
+    }
+
+    pub fn remove_row(&self, side: Side, id: u32) {
+        self.remove_row_local(side, id);
         save(self);
     }
 }
@@ -656,6 +703,69 @@ mod tests {
         // block (explicit discard) but not a save-failure warning.
         assert_eq!(state.recovery_notice.get_untracked(), None);
         assert!(state.save_failed.get_untracked());
+    }
+
+    #[test]
+    fn replace_mints_rows_under_root_owner_with_fresh_render_keys() {
+        let root = Owner::new();
+        let state = root.with(|| RoundState::from_data(RoundData::default()));
+        let old_keys: Vec<u64> = state
+            .pro_rows
+            .get_untracked()
+            .iter()
+            .map(|row| row.render_key)
+            .collect();
+
+        // Calling `replace` from a perishable scope must still mint row
+        // signals under the round's root owner, and issue fresh render keys
+        // so `<For>` remounts rows even when persisted `row.id`s match (1, 2).
+        let caller_scope = Owner::new();
+        caller_scope.with(|| state.replace(RoundData::default()));
+        caller_scope.cleanup();
+
+        let new_rows = state.pro_rows.get_untracked();
+        assert_eq!(new_rows.len(), old_keys.len());
+        for (row, old_key) in new_rows.iter().zip(&old_keys) {
+            assert_ne!(row.render_key, *old_key);
+            let item = row.cells[0].items.get_untracked()[0];
+            item.text.set("alive".to_owned());
+            assert_eq!(item.text.get_untracked(), "alive");
+        }
+    }
+
+    #[test]
+    fn add_and_remove_row_preserve_surviving_render_keys() {
+        let root = Owner::new();
+        let state = root.with(|| RoundState::from_data(RoundData::default()));
+        let initial: Vec<(u32, u64)> = state
+            .pro_rows
+            .get_untracked()
+            .iter()
+            .map(|r| (r.id, r.render_key))
+            .collect();
+        assert_eq!(initial.len(), 2);
+
+        state.add_row_local(Side::Pro);
+        let after_add: Vec<(u32, u64)> = state
+            .pro_rows
+            .get_untracked()
+            .iter()
+            .map(|r| (r.id, r.render_key))
+            .collect();
+        assert_eq!(after_add.len(), 3);
+        assert_eq!(after_add[0], initial[0]);
+        assert_eq!(after_add[1], initial[1]);
+        assert_ne!(after_add[2].1, initial[0].1);
+        assert_ne!(after_add[2].1, initial[1].1);
+
+        state.remove_row_local(Side::Pro, initial[0].0);
+        let after_remove: Vec<(u32, u64)> = state
+            .pro_rows
+            .get_untracked()
+            .iter()
+            .map(|r| (r.id, r.render_key))
+            .collect();
+        assert_eq!(after_remove, vec![after_add[1], after_add[2]]);
     }
 
     #[test]

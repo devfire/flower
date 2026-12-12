@@ -7,13 +7,31 @@ use crate::state::{ItemState, RoundState, RowState, save};
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast as _;
+/// CSS grid row for a column in either the header row (`1`) or an argument
+/// row (whose 1-based argument index is tracked reactively so keyed rows
+/// reposition without remounting).
+#[derive(Clone, Copy)]
+pub(crate) enum GridRow {
+    Header,
+    Argument(Memo<usize>),
+}
+
+impl GridRow {
+    pub(crate) fn get(self) -> usize {
+        match self {
+            Self::Header => 1,
+            Self::Argument(row_index) => row_index.get() + 1,
+        }
+    }
+}
+
 /// Shared reactive layout/highlighting queries for a column in either
-/// the header row (`grid_row = 1`) or an argument row (`grid_row = row_index + 1`).
+/// the header row (`GridRow::Header`) or an argument row (`GridRow::Argument`).
 #[derive(Clone, Copy)]
 pub(crate) struct ColLayout {
     pub(crate) side: Side,
     pub(crate) col: usize,
-    pub(crate) grid_row: usize,
+    pub(crate) grid_row: GridRow,
     pub(crate) speaking_order: Signal<SpeakingOrder>,
     pub(crate) current_col: Option<Signal<Option<usize>>>,
     pub(crate) focus_mode: RwSignal<bool>,
@@ -26,7 +44,7 @@ impl ColLayout {
             self.speaking_order
                 .get()
                 .sheet_grid_column(self.side, self.col),
-            self.grid_row,
+            self.grid_row.get(),
         )
     }
 
@@ -278,5 +296,36 @@ mod tests {
     #[test]
     fn flow_cell_id_matches_dom_convention() {
         assert_eq!(flow_cell_id(Side::Con, 7, 2, 42), "flow-con-7-2-42");
+    }
+
+    #[test]
+    fn grid_row_tracks_argument_index_reactively() {
+        let root = Owner::new();
+        root.with(|| {
+            let state = RoundState::from_data(crate::model::RoundData::default());
+            let rows = state.rows(Side::Pro);
+            let second = rows.get_untracked()[1].clone();
+            let render_key = second.render_key;
+            let row_index = Memo::new(move |_| {
+                rows.with(|rows| {
+                    rows.iter()
+                        .position(|existing| existing.render_key == render_key)
+                        .map_or(1, |pos| pos + 1)
+                })
+            });
+            let grid_row = Memo::new(move |_| GridRow::Argument(row_index).get());
+            assert_eq!(GridRow::Header.get(), 1);
+            assert_eq!(grid_row.get_untracked(), 3);
+
+            // Adding a row after `second` leaves its grid row unchanged.
+            let extra = state.con_rows.get_untracked()[0].clone();
+            rows.update(|rows| rows.push(extra));
+            assert_eq!(grid_row.get_untracked(), 3);
+
+            // Removing the row before `second` shifts it up one grid row.
+            let first_key = rows.get_untracked()[0].render_key;
+            rows.update(|rows| rows.retain(|r| r.render_key != first_key));
+            assert_eq!(grid_row.get_untracked(), 2);
+        });
     }
 }
