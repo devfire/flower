@@ -209,10 +209,31 @@ pub struct RoundState {
     /// save was preserved, and blocks `save` from overwriting it until the
     /// judge dismisses it (or explicitly replaces the round).
     pub recovery_notice: RwSignal<Option<String>>,
+    /// Owner every signal in this round was minted under (the root/App
+    /// owner captured in `from_data`). Signals minted later (sub-point
+    /// splits, replies, added rows) must be created under this owner via
+    /// `with_owner`: minting under the ambient handler owner ties them
+    /// to that view's scope, so disposing the view — e.g. deleting the
+    /// sub-point whose Enter press created a sibling — disposes the
+    /// survivor's signals and panics every later read of them.
+    /// `None` only for owner-less construction (unit tests), where
+    /// signals stay unowned.
+    owner: Option<Owner>,
 }
 
 impl RoundState {
     pub fn from_data(data: RoundData) -> Self {
+        // Mint under the current (root/App) owner when there is one, so
+        // `owner` below is that owner and every signal created here (and
+        // via `with_owner` later) belongs to it — never to a perishable
+        // view scope. Owner-less callers (tests) keep unowned signals.
+        match Owner::current() {
+            Some(owner) => owner.with(|| Self::from_data_owned(data)),
+            None => Self::from_data_owned(data),
+        }
+    }
+
+    fn from_data_owned(data: RoundData) -> Self {
         // Defence in depth: every entry path (saved, sample, default) gets
         // the cell-count / id invariants before the UI can index by column.
         // Saved data reaches here only via `from_saved_json`, which already
@@ -259,6 +280,7 @@ impl RoundState {
             save_failed: RwSignal::new(false),
             deleting_row: RwSignal::new(None),
             recovery_notice: RwSignal::new(None),
+            owner: Owner::current(),
         }
     }
 
@@ -320,12 +342,14 @@ impl RoundState {
         // discard the unreadable save, so it lifts the overwrite block.
         self.recovery_notice.set(None);
         self.deleting_row.set(None);
-        let fresh = Self::from_data(data);
+        let fresh = self.with_owner(|| Self::from_data(data));
         // Exhaustive destructure: a new `RoundState` field is a compile
         // error here until it is copied (or deliberately not copied).
         // `save_failed`/`recovery_notice` are session state, not round
         // data: a fresh round must not clear a save-failure warning, and
         // `recovery_notice`/`deleting_row` were already cleared above.
+        // `owner` likewise stays: the fresh round above was minted
+        // under that same root owner, so its rows' signals belong to it.
         let Self {
             topic,
             pro_team,
@@ -341,6 +365,7 @@ impl RoundState {
             save_failed: _,
             deleting_row: _,
             recovery_notice: _,
+            owner: _,
         } = fresh;
         self.topic.set(topic.get_untracked());
         self.pro_team.set(pro_team.get_untracked());
@@ -353,6 +378,16 @@ impl RoundState {
         self.rfd.set(rfd.get_untracked());
         self.next_id.set(next_id.get_untracked());
         self.next_item_id.set(next_item_id.get_untracked());
+    }
+
+    /// Run `f` under this round's root owner (see the `owner` field),
+    /// or plainly when owner-less. Every signal minted after
+    /// `from_data` must go through here.
+    fn with_owner<T>(&self, f: impl FnOnce() -> T) -> T {
+        match &self.owner {
+            Some(owner) => owner.with(f),
+            None => f(),
+        }
     }
 
     /// Fresh sub-point id, or None when the u64 space is exhausted
@@ -374,13 +409,18 @@ impl RoundState {
         tag: Option<ItemTag>,
         reply_to_id: Option<u64>,
     ) -> Option<ItemState> {
-        Some(ItemState {
-            id: self.allocate_item_id()?,
+        let id = self.allocate_item_id()?;
+        // Mint under the round root, not the calling handler's scope:
+        // Enter/reply handlers run under the creator item's view owner,
+        // and deleting that item would dispose the new item's signals
+        // with it (see the `owner` field).
+        Some(self.with_owner(|| ItemState {
+            id,
             text: RwSignal::new(text.to_owned()),
             mark: RwSignal::new(mark),
             tag: RwSignal::new(tag),
             reply_to_id: RwSignal::new(reply_to_id),
-        })
+        }))
     }
 
     pub fn add_row(&self, side: Side) {
@@ -400,7 +440,7 @@ impl RoundState {
         };
         self.next_id.set(next);
         let mut counter = item_start;
-        let row = RowState::from_data(&RowData::new(id, ""), &mut counter);
+        let row = self.with_owner(|| RowState::from_data(&RowData::new(id, ""), &mut counter));
         self.next_item_id.set(item_after.max(counter));
         self.rows(side).update(|rows| rows.push(row));
         save(self);
@@ -515,5 +555,29 @@ mod tests {
         // block (explicit discard) but not a save-failure warning.
         assert_eq!(state.recovery_notice.get_untracked(), None);
         assert!(state.save_failed.get_untracked());
+    }
+
+    #[test]
+    fn item_minted_in_child_scope_survives_its_disposal() {
+        // Regression: Enter-split and Reply mint items inside the
+        // creator item's per-view scope; deleting that item disposes
+        // the scope. The new item's signals must belong to the round
+        // root instead, or every later read panics ("already been
+        // disposed") — in the browser that froze every handler and
+        // left stale sub-point numbers after a claim deletion.
+        let root = Owner::new();
+        let state = root.with(|| RoundState::from_data(RoundData::default()));
+        let creator_scope = Owner::new();
+        let Some(item) = creator_scope.with(|| state.new_item_state("c2", Mark::None, None, None))
+        else {
+            panic!("fresh id available");
+        };
+        // Disposing the creator's scope is what deleting the creator
+        // sub-point does to its view subtree.
+        creator_scope.cleanup();
+        assert_eq!(item.text.get_untracked(), "c2");
+        item.text.set("still alive".to_owned());
+        assert_eq!(item.text.get_untracked(), "still alive");
+        assert_eq!(item.tag.get_untracked(), None);
     }
 }
