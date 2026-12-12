@@ -121,7 +121,9 @@ fn ai_summary_output(
             }}
             {move || ai_error.get().map(|e| view! { <p class="ai-error" role="alert">{format!("⚠️ {e}")}</p> })}
             {move || ai_summary.get().map(|text| {
-                let for_copy = text.clone();
+                // Copy gets raw plain text, not the model's Markdown;
+                // the on-page view still renders Markdown via for_rfd.
+                let for_copy = plain_text(&text);
                 let for_rfd = text;
                 let s = state.clone();
                 view! {
