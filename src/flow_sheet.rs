@@ -229,10 +229,11 @@ fn FlowRow(
                                 <button type="button" class="item-num no-print"
                                     aria-label=move || format!("Tag for sub-point {} (number, turn, or weighing)", tracked_index() + 1)
                                     title="Tag: number / T turn / weighing (tap to cycle)"
-                                    on:click={let it = item; move |_| {
+                                    on:click={let s = state_i.clone(); let it = item; move |_| {
                                         it.tag.update(|tag| {
                                             *tag = Some(tag.unwrap_or(ItemTag::Claim).cycle());
                                         });
+                                        save(&s);
                                     }}>{move || item.tag.get().map_or_else(|| format!("{}", tracked_index() + 1), |tag| tag.prefix(tracked_index() + 1))}</button>
                                 <div class="item-main">
                                     <textarea rows="1" class="item-input" id=item_dom_id
@@ -301,7 +302,7 @@ fn FlowRow(
                                                 }
                                             }
                                         }}></textarea>
-                                    {let r = row_i.clone(); move || item.reply_to_id.get().map(|target_id| {
+                                    {let r = row_i.clone(); let s = state_i.clone(); move || item.reply_to_id.get().map(|target_id| {
                                         let label = item_number(&r, target_id).map_or_else(|| "?".to_owned(), |n| n.to_string());
                                         view! {
                                             <span class="reply-chip-wrap no-print">
@@ -310,7 +311,10 @@ fn FlowRow(
                                                     title="Answered sub-point; tap to unlink"
                                                     on:mouseenter=move |_| highlighted_item.set(Some(target_id))
                                                     on:mouseleave=move |_| highlighted_item.set(None)
-                                                    on:click={let it = item; move |_| it.reply_to_id.set(None)}>{format!("↳ #{label} ✕")}</button>
+                                                    on:click={let s = s.clone(); let it = item; move |_| {
+                                                        it.reply_to_id.set(None);
+                                                        save(&s);
+                                                    }}>{format!("↳ #{label} ✕")}</button>
                                             </span>
                                         }
                                     })}
