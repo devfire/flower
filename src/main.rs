@@ -17,7 +17,6 @@ mod platform;
 mod progress;
 mod round_save;
 mod setup_card;
-mod shorthand;
 mod state;
 mod timer;
 mod topic;

@@ -3,7 +3,6 @@
 use crate::markdown::{plain_text, render_markdown};
 use crate::model::{DroppedArgument, Side};
 use crate::openrouter::{self, ApiKey, FeedbackKind, Summary};
-use crate::shorthand::{InsertCtx, TextTarget};
 use crate::state::{RoundState, copy_text, print_page, save};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -72,7 +71,6 @@ pub(crate) fn DroppedHints(state: RoundState, step: RwSignal<usize>) -> impl Int
 pub(crate) struct BallotProps {
     pub(crate) state: RoundState,
     pub(crate) step: RwSignal<usize>,
-    pub(crate) insert_ctx: InsertCtx,
     pub(crate) copy_feedback: RwSignal<Option<&'static str>>,
     pub(crate) openrouter_key: RwSignal<Option<ApiKey>>,
 }
@@ -191,7 +189,6 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
     let BallotProps {
         state,
         step,
-        insert_ctx,
         copy_feedback,
         openrouter_key,
     } = props;
@@ -221,8 +218,7 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
                 }}</p>
                 <label class="field">
                     <span>"Reason for decision (say it in plain words — debaters learn from this!) 🗣️"</span>
-                    <textarea class="big-notes" id="notes-rfd" rows="4" aria-label="Reason for decision"
-                        on:focus=move |_| insert_ctx.focus(TextTarget::Rfd)
+                    <textarea class="big-notes" rows="4" aria-label="Reason for decision"
                         placeholder="“I voted ___ because the ___ argument was dropped / extended / weighed better when…”"
                         prop:value=move || state.rfd.get()
                         on:input={let s = state.clone(); move |ev| { s.rfd.set(event_target_value(&ev)); save(&s); }}></textarea>

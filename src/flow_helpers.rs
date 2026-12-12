@@ -3,7 +3,6 @@
 //! and the "↳ Reply" click that starts a linked answer in the next speech.
 
 use crate::model::{Mark, Side, SpeakingOrder};
-use crate::shorthand::TextTarget;
 use crate::state::{ItemState, RoundState, RowState, save};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast as _;
@@ -155,15 +154,35 @@ pub(crate) fn reply_in_next_column(
     };
     save(state);
     if let Some(dest_id) = dest_id {
-        let dom_id = TextTarget::FlowCell {
-            side: sheet,
-            row_id: row.id,
-            col: next_col,
-            item_id: dest_id,
-        }
-        .id();
+        let dom_id = flow_cell_id(sheet, row.id, next_col, dest_id);
         focus_item(&dom_id, false);
     }
+}
+
+/// DOM id of a sub-point textarea in the interactive sheet. Print-only
+/// sheets render no ids, so focus restore cannot hit a hidden duplicate.
+pub(crate) fn flow_cell_id(side: Side, row_id: u32, col: usize, item_id: u64) -> String {
+    format!(
+        "flow-{}-{row_id}-{col}-{item_id}",
+        side.label().to_lowercase()
+    )
+}
+
+/// DOM selection offsets count UTF-16 code units; Rust strings index by
+/// byte. Convert so carets survive emoji.
+pub(crate) fn utf16_to_byte(text: &str, units: usize) -> usize {
+    let mut used = 0usize;
+    for (idx, ch) in text.char_indices() {
+        if used >= units {
+            return idx;
+        }
+        used += ch.len_utf16();
+        if used > units {
+            // Offset fell inside a surrogate pair: caret before that char.
+            return idx;
+        }
+    }
+    text.len()
 }
 
 /// Toggle a mark on one sub-point.
@@ -171,4 +190,27 @@ pub(crate) fn toggle_item_mark(item: ItemState, mark: Mark) {
     item.mark.update(|current| {
         *current = if *current == mark { Mark::None } else { mark };
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf16_offsets_map_through_emoji() {
+        let text = "a🐰b";
+        // UTF-16: a=0, 🐰=1..3, b=3, end=4.
+        assert_eq!(utf16_to_byte(text, 0), 0);
+        assert_eq!(utf16_to_byte(text, 1), 1);
+        assert_eq!(utf16_to_byte(text, 3), 5);
+        assert_eq!(utf16_to_byte(text, 4), 6);
+        assert_eq!(utf16_to_byte(text, 99), 6);
+        // Inside the surrogate pair: caret lands before the emoji.
+        assert_eq!(utf16_to_byte(text, 2), 1);
+    }
+
+    #[test]
+    fn flow_cell_id_matches_dom_convention() {
+        assert_eq!(flow_cell_id(Side::Con, 7, 2, 42), "flow-con-7-2-42");
+    }
 }

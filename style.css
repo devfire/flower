@@ -378,17 +378,6 @@ button.fh-click { border: 2px solid transparent; cursor: pointer; text-align: le
 .mark-print { display: none; font-size: .72rem; font-weight: 800; }
 .add-row { margin-top: 12px; }
 .sheet-tip { color: var(--muted); font-weight: 700; font-size: .88rem; margin: 10px 0 0; }
-.shorthand { margin-top: 18px; border-top: 2px dashed var(--border); padding-top: 14px; }
-.shorthand summary { font-weight: 800; cursor: pointer; }
-.shorthand-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.short-chip {
-  display: inline-flex; gap: 7px; align-items: baseline; border: 2px solid var(--border);
-  background: #f7fbff; border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: .82rem;
-}
-.short-chip:hover { border-color: var(--blue-deep); transform: translateY(-1px); }
-.short-chip b { font-size: 1rem; }
-.shorthand-note { color: var(--muted); font-size: .88rem; line-height: 1.5; }
-.shorthand-hint { background: #fff3f6; border: 2px solid var(--pink, #f2a7bb); border-radius: 14px; padding: 10px 14px; font-weight: 700; line-height: 1.5; }
 .big-notes {
   width: 100%; border: 2px solid var(--border); border-radius: 14px; padding: 12px;
   background: #fffdf9; font-weight: 600; line-height: 1.5; resize: vertical;

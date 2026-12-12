@@ -2,11 +2,10 @@
 
 use crate::argument::{ItemTag, detect_tag, parse_at_reply, split_at_byte};
 use crate::flow_helpers::{
-    clear_replies_to, focus_item, item_number, next_visible_col, reply_in_next_column,
-    reply_target_id, selection_units, toggle_item_mark,
+    clear_replies_to, flow_cell_id, focus_item, item_number, next_visible_col,
+    reply_in_next_column, reply_target_id, selection_units, toggle_item_mark, utf16_to_byte,
 };
 use crate::model::{Mark, SPEECH_COLS, Side, SpeakingOrder};
-use crate::shorthand::{InsertCtx, TextTarget, utf16_to_byte};
 use crate::state::{RoundState, RowState, save};
 use leptos::prelude::*;
 /// Placeholder by the column's role on this sheet: a speech on its
@@ -43,7 +42,7 @@ pub(crate) fn FlowSheet(
     current_col: Option<Signal<Option<usize>>>,
     guide_step: Option<Signal<usize>>,
     focus_mode: RwSignal<bool>,
-    insert_ctx: Option<InsertCtx>,
+    interactive: bool,
     on_speech_click: Option<Callback<usize>>,
 ) -> impl IntoView {
     let rows = state.rows(side);
@@ -98,7 +97,7 @@ pub(crate) fn FlowSheet(
                     }).collect_view()}
 
                     {let s = state.clone(); move || rows.get().into_iter().enumerate().map(|(idx, row)| {
-                        view! { <FlowRow state=s.clone() side=side row=row row_index=idx + 1 speaking_order=speaking_order current_col=current_col guide_step=guide_step focus_mode=focus_mode insert_ctx=insert_ctx /> }
+                        view! { <FlowRow state=s.clone() side=side row=row row_index=idx + 1 speaking_order=speaking_order current_col=current_col guide_step=guide_step focus_mode=focus_mode interactive=interactive /> }
                     }).collect_view()}
                 </div>
             </div>
@@ -125,13 +124,11 @@ fn FlowRow(
     current_col: Option<Signal<Option<usize>>>,
     guide_step: Option<Signal<usize>>,
     focus_mode: RwSignal<bool>,
-    insert_ctx: Option<InsertCtx>,
+    interactive: bool,
 ) -> impl IntoView {
     let row_id = row.id;
     // Hovered sub-point in this row: its reply link (and itself) tint.
     let highlighted_item = RwSignal::new(None::<u64>);
-    let title_target = TextTarget::RowTitle { side, row_id };
-    let title_id = insert_ctx.map(|_| title_target.id());
     // Inline delete confirmation, anchored to the ✕ below: the native
     // `window.confirm` dialog appears wherever the browser puts it,
     // far from the row the judge is looking at.
@@ -154,8 +151,7 @@ fn FlowRow(
     });
     view! {
         <div class="fr-title" style=format!("grid-column: 1; grid-row: {};", row_index + 1)>
-            <input type="text" id=title_id placeholder="Contention name…" aria-label=format!("{} argument {} title", side.label(), row_index)
-                on:focus=move |_| if let Some(ctx) = insert_ctx { ctx.focus(title_target) }
+            <input type="text" placeholder="Contention name…" aria-label=format!("{} argument {} title", side.label(), row_index)
                 prop:value=move || row.title.get()
                 on:input={let s = state.clone(); let r = row.clone(); move |ev| { r.title.set(event_target_value(&ev)); save(&s); }} />
             <div class="title-print" aria-hidden="true">{move || row.title.get()}</div>
@@ -225,8 +221,7 @@ fn FlowRow(
                         let cell_i = cell;
                         let row_i = row.clone();
                         let state_i = cell_state.clone();
-                        let item_target = TextTarget::FlowCell { side, row_id, col, item_id };
-                        let item_dom_id = insert_ctx.map(|_| item_target.id());
+                        let item_dom_id = interactive.then(|| flow_cell_id(side, row_id, col, item_id));
                         let tracked_index = move || cell_i.items.get().iter().position(|existing| existing.id == item_id).unwrap_or(0);
                         view! {
                             <div class="item"
@@ -271,7 +266,6 @@ fn FlowRow(
                                             }
                                             save(&s);
                                         }}
-                                        on:focus=move |_| if let Some(ctx) = insert_ctx { ctx.focus(item_target) }
                                         on:keydown={let s = state_i.clone(); let r = row_i.clone(); move |ev| {
                                             let key = ev.key();
                                             if (ev.ctrl_key() || ev.meta_key()) && !ev.alt_key() {
@@ -300,7 +294,7 @@ fn FlowRow(
                                                 item.text.set(before);
                                                 cell_i.insert_after(item_id, new_item);
                                                 save(&s);
-                                                let dom_id = TextTarget::FlowCell { side, row_id, col, item_id: new_id }.id();
+                                                let dom_id = flow_cell_id(side, row_id, col, new_id);
                                                 focus_item(&dom_id, false);
                                                 return;
                                             }
@@ -312,7 +306,7 @@ fn FlowRow(
                                                     if let Some(focus_id) = cell_i.remove(item_id) {
                                                         clear_replies_to(&r, item_id);
                                                         save(&s);
-                                                        let dom_id = TextTarget::FlowCell { side, row_id, col, item_id: focus_id }.id();
+                                                        let dom_id = flow_cell_id(side, row_id, col, focus_id);
                                                         focus_item(&dom_id, was_index > 0);
                                                     }
                                                 }
@@ -376,7 +370,7 @@ fn FlowRow(
                                                 if let Some(focus_id) = cell_i.remove(item_id) {
                                                     clear_replies_to(&r, item_id);
                                                     save(&s);
-                                                    let dom_id = TextTarget::FlowCell { side, row_id, col, item_id: focus_id }.id();
+                                                    let dom_id = flow_cell_id(side, row_id, col, focus_id);
                                                     focus_item(&dom_id, was_index > 0);
                                                 }
                                             }}>"✕"</button>

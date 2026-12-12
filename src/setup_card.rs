@@ -2,7 +2,6 @@
 
 use crate::guide::{GUIDE, GuideStep};
 use crate::model::Side;
-use crate::shorthand::{InsertCtx, TextTarget};
 use crate::state::{RoundState, save};
 use crate::timer::{TimerBank, fmt_time};
 use crate::topic::NsdaTopic;
@@ -11,7 +10,6 @@ use leptos::prelude::*;
 pub(crate) struct SetupProps<F, G, H> {
     pub(crate) state: RoundState,
     pub(crate) nsda_topic: RwSignal<NsdaTopic>,
-    pub(crate) insert_ctx: InsertCtx,
     pub(crate) guide: Signal<[GuideStep; GUIDE.len()]>,
     pub(crate) step: RwSignal<usize>,
     pub(crate) timer_label: RwSignal<String>,
@@ -39,7 +37,6 @@ where
     let SetupProps {
         state,
         nsda_topic,
-        insert_ctx,
         guide,
         step,
         timer_label,
@@ -63,8 +60,7 @@ where
                 <div class="setup-grid">
                     <label class="field field-wide">
                         <span>"Resolution / topic"</span>
-                        <textarea id="field-topic" rows="2" placeholder="Resolved: …"
-                            on:focus=move |_| insert_ctx.focus(TextTarget::Topic)
+                        <textarea rows="2" placeholder="Resolved: …"
                             prop:value=move || state.topic.get()
                             on:input={let s = state.clone(); move |ev| { s.topic.set(event_target_value(&ev)); save(&s); }}></textarea>
                     </label>
@@ -94,15 +90,13 @@ where
                     </div>
                     <label class="field">
                         <span>"Pro team"</span>
-                        <input type="text" id="field-pro-team" placeholder="School / speaker names"
-                            on:focus=move |_| insert_ctx.focus(TextTarget::ProTeam)
+                        <input type="text" placeholder="School / speaker names"
                             prop:value=move || state.pro_team.get()
                             on:input={let s = state.clone(); move |ev| { s.pro_team.set(event_target_value(&ev)); save(&s); }} />
                     </label>
                     <label class="field">
                         <span>"Con team"</span>
-                        <input type="text" id="field-con-team" placeholder="School / speaker names"
-                            on:focus=move |_| insert_ctx.focus(TextTarget::ConTeam)
+                        <input type="text" placeholder="School / speaker names"
                             prop:value=move || state.con_team.get()
                             on:input={let s = state.clone(); move |ev| { s.con_team.set(event_target_value(&ev)); save(&s); }} />
                     </label>

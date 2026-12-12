@@ -2,11 +2,10 @@ use crate::ballot::{BallotProps, ballot_card};
 use crate::confirm::{PendingConfirm, confirm_dialog};
 use crate::flow_sheet::FlowSheet;
 use crate::hero::{HeroProps, hero_header};
-use crate::model::{RoundData, SHORTHAND, SheetView, Side, SpeakingOrder, sheet_for};
+use crate::model::{RoundData, SheetView, Side, SpeakingOrder, sheet_for};
 use crate::openrouter;
 use crate::progress::RoundProgress;
 use crate::setup_card::{SetupProps, setup_card};
-use crate::shorthand::{InsertCtx, TextTarget, insert_shorthand};
 use crate::state::{
     RoundState, load_initial, now_ms, save, save_progress, timer_expired_feedback, unlock_audio,
 };
@@ -139,7 +138,6 @@ pub fn App() -> impl IntoView {
     let step = RwSignal::new(progress.step());
     let tab = RwSignal::new(progress.tab());
     let focus_mode = RwSignal::new(progress.focus_mode());
-    let insert_ctx = InsertCtx::new();
     let timer_secs = RwSignal::new(progress.displayed_secs());
     // All three remainders at once: the speech countdown plus each
     // team's whole-round prep balance (issue #6). The speech display
@@ -441,7 +439,6 @@ pub fn App() -> impl IntoView {
             {setup_card(SetupProps {
                 state: state.clone(),
                 nsda_topic,
-                insert_ctx,
                 guide,
                 step,
                 timer_label,
@@ -509,7 +506,7 @@ pub fn App() -> impl IntoView {
                 // order (Pro over Con) with the divider between them, so
                 // switching views never remounts a textarea either.
                 <div class:sheet-hidden=move || !tab.get().shows(Side::Pro)>
-                    <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=Some(current_col) guide_step=Some(guide_step) focus_mode=focus_mode insert_ctx=Some(insert_ctx) on_speech_click=Some(on_speech_click) />
+                    <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=Some(current_col) guide_step=Some(guide_step) focus_mode=focus_mode interactive=true on_speech_click=Some(on_speech_click) />
                 </div>
                 <div class="sheet-divider no-print" class:sheet-hidden=move || !tab.get().is_both()
                     role="separator" aria-label="Divider between the Pro case above and the Con case below">
@@ -518,41 +515,23 @@ pub fn App() -> impl IntoView {
                     <span class="sheet-divider-tag sheet-divider-con">"Con case ↓"</span>
                 </div>
                 <div class:sheet-hidden=move || !tab.get().shows(Side::Con)>
-                    <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=Some(current_col) guide_step=Some(guide_step) focus_mode=focus_mode insert_ctx=Some(insert_ctx) on_speech_click=Some(on_speech_click) />
+                    <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=Some(current_col) guide_step=Some(guide_step) focus_mode=focus_mode interactive=true on_speech_click=Some(on_speech_click) />
                 </div>
 
-                <details class="shorthand no-print">
-                    <summary>"✂️ Shorthand cheat sheet — tap a symbol to drop it into the box you're writing in"</summary>
-                    <div class="shorthand-grid">
-                        {SHORTHAND.iter().map(|(sym, meaning)| {
-                            let sym = *sym;
-                            let meaning = *meaning;
-                            let st = state.clone();
-                            view! {
-                                <button class="short-chip" on:click=move |_| insert_shorthand(&st, insert_ctx, sym)>
-                                    <b>{sym}</b><span>{meaning}</span>
-                                </button>
-                            }
-                        }).collect_view()}
-                    </div>
-                    {move || insert_ctx.hint.get().map(|hint| view! { <p class="shorthand-hint" role="alert">{hint}</p> })}
-                    <p class="shorthand-note">"Also handy: write only author + year for evidence (“Smith '24”), and use debaters' own signpost words — “first”, “next”, “finally” — as row breaks."</p>
-                </details>
-            </section>
+                            </section>
 
             // Print-only: both sheets, like the two paper pages.
             <section class="card print-only">
                 <h2>"Pro flow"</h2>
-                <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=None guide_step=None focus_mode=focus_mode insert_ctx=None on_speech_click=None />
+                <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=None guide_step=None focus_mode=focus_mode interactive=false on_speech_click=None />
                 <h2 style="margin-top:20px">"Con flow"</h2>
-                <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=None guide_step=None focus_mode=focus_mode insert_ctx=None on_speech_click=None />
+                <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=None guide_step=None focus_mode=focus_mode interactive=false on_speech_click=None />
             </section>
 
             // ---------- Notes ----------
             <section class="card notes-card">
                 <h2>"Notes" <span class="card-sub">"optional — only concessions & admissions"</span></h2>
-                <textarea class="big-notes" id="field-notes" rows="3" aria-label="Notes" placeholder="e.g. “Pro agreed recycling is only 9% — that helps Con C1…”"
-                    on:focus=move |_| insert_ctx.focus(TextTarget::Notes)
+                <textarea class="big-notes" rows="3" aria-label="Notes" placeholder="e.g. “Pro agreed recycling is only 9% — that helps Con C1…”"
                     prop:value=move || state.notes.get()
                     on:input={let s = state.clone(); move |ev| { s.notes.set(event_target_value(&ev)); save(&s); }}></textarea>
                 <div class="notes-print" aria-hidden="true">{move || state.notes.get()}</div>
@@ -562,7 +541,6 @@ pub fn App() -> impl IntoView {
             {ballot_card(BallotProps {
                 state: state.clone(),
                 step,
-                insert_ctx,
                 copy_feedback,
                 openrouter_key,
             })}

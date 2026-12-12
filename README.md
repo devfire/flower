@@ -10,7 +10,7 @@ lay judges who want to flow but don't really know how yet. Based on the NSDA
 - ⭐ **Extended / key-argument tags**, ⚖️ weighing prompts, speech + prep timers
 - 🐰 **Momo-chan suggestion bubbles** walk you through all 11 speeches/crossfires, one at a time
 - 🎯 **Focus mode** dims speeches that aren't happening right now
-- ✂️ Tap-to-insert **shorthand cheat sheet**, notes, guided decision ballot
+- 📝 Notes and guided decision ballot
 - 🎀 **Resolution pre-filled** with the current NSDA Public Forum topic (extracted at build time into `topics.json`; a saved/typed topic is never overwritten — a newer NSDA wording is only offered, and the bundled fallback works offline)
 - 💾 Auto-saves in your browser (localStorage) — nothing leaves your device unless you request an AI summary
 - ✨ Optional **AI round summary**: "Connect to OpenRouter" (top of page) signs you in with your own OpenRouter account (OAuth PKCE); the key stays in `sessionStorage` for that tab only, and section 3 sends the full flow in three parallel requests on your account: one drafting your Reason for Decision (shown first, for Tabroom's dedicated RFD box), one for Pro feedback and one for Con. All three requests can use credits.
@@ -43,14 +43,13 @@ No server or database: it's a fully static WASM site. The only API key is the op
 | File | What |
 | --- | --- |
 | `src/main.rs` | Entry point (`mount_to_body`) |
-| `src/model.rs` | Speeches, the 11-step guide + tips, marks, shorthand, stored data |
+| `src/model.rs` | Speeches, the 11-step guide + tips, marks, stored data |
 | `src/state.rs` | Per-cell reactive signals, localStorage snapshot save/load |
 | `src/app.rs` | All UI: hero, guide + timers, flow sheets, ballot |
 | `src/topic.rs` | NSDA resolution: bundled fallback, same-origin `topics.json` fetch, pre-fill/offer decision |
 | `src/openrouter.rs` | OpenRouter OAuth PKCE connect/callback, session-only key, AI feedback requests |
 | `src/timer.rs` | Speech/prep timer bank (`TimerBank`, `PREP_SECS`, `fmt_time`) |
 | `src/progress.rs` | Round-progress persistence (guide step, timers, prep balances) |
-| `src/shorthand.rs` | Shorthand-chip insertion into flow cells / notes |
 | `topics.json` | Last bundled NSDA PF resolution (fallback; refreshed at deploy time) |
 | `prompts/summary.md` | Shared feedback prompt. `{side}` is Pro or Con; `{round}` includes both sheets, notes and the decision. |
 | `prompts/rfd.md` | Reason-for-Decision draft prompt (first AI box, for Tabroom's RFD box). `{round}` as above. |

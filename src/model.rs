@@ -422,24 +422,6 @@ impl RoundData {
     }
 }
 
-pub const SHORTHAND: [(&str, &str); 16] = [
-    ("→", "leads to"),
-    ("↑", "increases"),
-    ("↓", "decreases"),
-    ("∴", "therefore"),
-    ("≠", "not / no link"),
-    ("Δ", "change"),
-    ("w/", "with"),
-    ("b/c", "because"),
-    ("gov", "government"),
-    ("$", "money / economy"),
-    ("✚", "health"),
-    ("🌍", "environment"),
-    ("⚖️", "weigh this"),
-    ("⭐", "key argument"),
-    ("💤", "dropped"),
-    ("➜", "extend ➜"),
-];
 #[cfg(test)]
 mod tests {
     use super::*;
