@@ -2,7 +2,7 @@ use crate::ballot::{BallotProps, ballot_card};
 use crate::confirm::{PendingConfirm, confirm_dialog};
 use crate::flow_sheet::FlowSheet;
 use crate::hero::{HeroProps, hero_header};
-use crate::model::{RoundData, SHORTHAND, Side, SpeakingOrder, sheet_for};
+use crate::model::{RoundData, SHORTHAND, SheetView, Side, SpeakingOrder, sheet_for};
 use crate::openrouter;
 use crate::progress::RoundProgress;
 use crate::setup_card::{SetupProps, setup_card};
@@ -203,8 +203,12 @@ pub fn App() -> impl IntoView {
         timer_secs.set(full);
         timer_label.set(guide_now[next].title.to_string());
         timer_announcement.set(String::new());
-        if let Some(side) = sheet_for(&guide_now[next]) {
-            tab.set(side);
+        // In the Both view a step change never switches sheets: both
+        // stay stacked on screen and the flow follows the speaker.
+        if let Some(side) = sheet_for(&guide_now[next])
+            && !tab.get_untracked().is_both()
+        {
+            tab.set(SheetView::from_side(side));
         }
         persist_progress.run(());
     });
@@ -323,8 +327,10 @@ pub fn App() -> impl IntoView {
         timer_secs.set(full);
         let current = guide.get_untracked()[step.get_untracked()];
         timer_label.set(current.title.to_string());
-        if let Some(side) = sheet_for(&current) {
-            tab.set(side);
+        if let Some(side) = sheet_for(&current)
+            && !tab.get_untracked().is_both()
+        {
+            tab.set(SheetView::from_side(side));
         }
         timer_announcement.set(String::new());
         persist_progress.run(());
@@ -343,8 +349,10 @@ pub fn App() -> impl IntoView {
         save(&st_order);
         let g = order.guide()[step.get_untracked()];
         timer_label.set(g.title.to_string());
-        if let Some(side) = sheet_for(&g) {
-            tab.set(side);
+        if let Some(side) = sheet_for(&g)
+            && !tab.get_untracked().is_both()
+        {
+            tab.set(SheetView::from_side(side));
         }
         persist_progress.run(());
     });
@@ -460,16 +468,22 @@ pub fn App() -> impl IntoView {
 
                 </div>
                 <div class="tabs no-print">
-                    <button class="tab tab-pro" class:tab-on=move || tab.get() == Side::Pro
-                        aria-pressed=move || if tab.get() == Side::Pro { "true" } else { "false" }
-                        on:click=move |_| { tab.set(Side::Pro); persist_progress.run(()); }>
+                    <button class="tab tab-pro" class:tab-on=move || tab.get() == SheetView::Pro
+                        aria-pressed=move || if tab.get() == SheetView::Pro { "true" } else { "false" }
+                        on:click=move |_| { tab.set(SheetView::Pro); persist_progress.run(()); }>
                         "Pro sheet" <span class="tab-hint">"their arguments ↓, round →"</span>
                     </button>
                     <span class="tab-arrow" aria-hidden="true">"⇄"</span>
-                    <button class="tab tab-con" class:tab-on=move || tab.get() == Side::Con
-                        aria-pressed=move || if tab.get() == Side::Con { "true" } else { "false" }
-                        on:click=move |_| { tab.set(Side::Con); persist_progress.run(()); }>
+                    <button class="tab tab-con" class:tab-on=move || tab.get() == SheetView::Con
+                        aria-pressed=move || if tab.get() == SheetView::Con { "true" } else { "false" }
+                        on:click=move |_| { tab.set(SheetView::Con); persist_progress.run(()); }>
                         "Con sheet" <span class="tab-hint">"their arguments ↓, round →"</span>
+                    </button>
+                    <span class="tab-arrow" aria-hidden="true">"⇄"</span>
+                    <button class="tab tab-both" class:tab-on=move || tab.get() == SheetView::Both
+                        aria-pressed=move || if tab.get() == SheetView::Both { "true" } else { "false" }
+                        on:click=move |_| { tab.set(SheetView::Both); persist_progress.run(()); }>
+                        "Both sheets" <span class="tab-hint">"stacked · Pro case over Con case"</span>
                     </button>
                     <span class="tab-arrow" aria-hidden="true">"⇄"</span>
                     <div class="order-toggle" role="group" aria-label="Speaking order">
@@ -491,10 +505,19 @@ pub fn App() -> impl IntoView {
                 // Issue #20: both sheets mount once; the tab only toggles
                 // visibility. Rebuilding on tab/step used to destroy every
                 // textarea (focus, caret, undo history, scroll position).
-                <div class:sheet-hidden=move || tab.get() != Side::Pro>
+                // The Both view simply shows both mounts stacked in DOM
+                // order (Pro over Con) with the divider between them, so
+                // switching views never remounts a textarea either.
+                <div class:sheet-hidden=move || !tab.get().shows(Side::Pro)>
                     <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=Some(current_col) guide_step=Some(guide_step) focus_mode=focus_mode insert_ctx=Some(insert_ctx) on_speech_click=Some(on_speech_click) />
                 </div>
-                <div class:sheet-hidden=move || tab.get() != Side::Con>
+                <div class="sheet-divider no-print" class:sheet-hidden=move || !tab.get().is_both()
+                    role="separator" aria-label="Divider between the Pro case above and the Con case below">
+                    <span class="sheet-divider-tag sheet-divider-pro">"Pro case ↑"</span>
+                    <span class="sheet-divider-line" aria-hidden="true"></span>
+                    <span class="sheet-divider-tag sheet-divider-con">"Con case ↓"</span>
+                </div>
+                <div class:sheet-hidden=move || !tab.get().shows(Side::Con)>
                     <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=Some(current_col) guide_step=Some(guide_step) focus_mode=focus_mode insert_ctx=Some(insert_ctx) on_speech_click=Some(on_speech_click) />
                 </div>
 

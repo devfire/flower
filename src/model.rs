@@ -20,6 +20,46 @@ pub enum Side {
     Con,
 }
 
+/// Which flow sheet(s) the "Your flow" section shows: one side at a
+/// time, or both stacked (Pro's case over Con's case) on one scroll.
+/// Kept separate from `Side` (a team identity used for rows, timers and
+/// the ballot); a view mode is not a team. The `Pro`/`Con` variant names
+/// match `Side`'s serde spelling, so a pre-existing progress save
+/// (`"tab": "Con"`) parses as the same single-sheet view unchanged.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
+pub enum SheetView {
+    #[default]
+    Pro,
+    Con,
+    /// Both sheets stacked: Pro's arguments over Con's, one scroll.
+    Both,
+}
+
+impl SheetView {
+    #[must_use]
+    pub const fn from_side(side: Side) -> Self {
+        match side {
+            Side::Pro => Self::Pro,
+            Side::Con => Self::Con,
+        }
+    }
+
+    /// Whether this view shows `side`'s sheet. `Both` shows each side.
+    #[must_use]
+    pub const fn shows(self, side: Side) -> bool {
+        match self {
+            Self::Pro => matches!(side, Side::Pro),
+            Self::Con => matches!(side, Side::Con),
+            Self::Both => true,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_both(self) -> bool {
+        matches!(self, Self::Both)
+    }
+}
+
 impl Side {
     pub fn label(self) -> &'static str {
         match self {

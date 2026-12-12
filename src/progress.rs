@@ -7,7 +7,7 @@
 //! and an old save without progress must still load its flow untouched.
 use serde::{Deserialize, Serialize};
 
-use crate::model::{GUIDE, Side};
+use crate::model::{GUIDE, SheetView, Side};
 use crate::timer::{PREP_SECS, TimerBank};
 
 pub const PROGRESS_STORAGE_KEY: &str = "flower-progress-v1";
@@ -20,7 +20,7 @@ pub const PROGRESS_STORAGE_KEY: &str = "flower-progress-v1";
 pub struct RoundProgress {
     /// Index into `GUIDE`.
     step: usize,
-    tab: Side,
+    tab: SheetView,
     focus_mode: bool,
     /// Speech timer remainder (always the on-screen countdown).
     speech_secs: i32,
@@ -35,7 +35,7 @@ pub struct RoundProgress {
 #[serde(default)]
 struct SavedProgress {
     step: usize,
-    tab: Side,
+    tab: SheetView,
     focus_mode: bool,
     speech_secs: i32,
     pro_prep_secs: i32,
@@ -78,7 +78,7 @@ impl Default for RoundProgress {
     fn default() -> Self {
         Self {
             step: 0,
-            tab: Side::Pro,
+            tab: SheetView::Pro,
             focus_mode: true,
             speech_secs: (GUIDE[0].minutes * 60).cast_signed(),
             pro_prep_secs: PREP_SECS,
@@ -93,7 +93,7 @@ impl RoundProgress {
     #[must_use]
     pub fn capture(
         step: usize,
-        tab: Side,
+        tab: SheetView,
         focus_mode: bool,
         displayed: i32,
         bank: TimerBank,
@@ -127,7 +127,7 @@ impl RoundProgress {
     }
 
     #[must_use]
-    pub const fn tab(&self) -> Side {
+    pub const fn tab(&self) -> SheetView {
         self.tab
     }
 
@@ -170,7 +170,7 @@ mod tests {
     fn fresh_progress_starts_at_first_speech_with_full_prep() {
         let p = RoundProgress::default();
         assert_eq!(p.step, 0);
-        assert_eq!(p.tab, Side::Pro);
+        assert_eq!(p.tab, SheetView::Pro);
         assert!(p.focus_mode);
         assert_eq!(p.displayed_secs(), (GUIDE[0].minutes * 60).cast_signed());
         assert_eq!(p.pro_prep_secs, PREP_SECS);
@@ -183,7 +183,7 @@ mod tests {
         // burned, Con sheet on screen, speech paused at 1:30.
         let saved = RoundProgress {
             step: 4,
-            tab: Side::Con,
+            tab: SheetView::Con,
             focus_mode: false,
             speech_secs: 90,
             pro_prep_secs: 60,
@@ -223,7 +223,7 @@ mod tests {
     fn capture_banks_speech_display_and_prep_balances() {
         let mut bank = TimerBank::restored(240, PREP_SECS, PREP_SECS);
         bank.set_prep(Side::Pro, 100);
-        let p = RoundProgress::capture(4, Side::Con, true, 75, bank);
+        let p = RoundProgress::capture(4, SheetView::Con, true, 75, bank);
         assert_eq!(p.step, 4);
         assert_eq!(p.speech_secs, 75, "speech display must be banked");
         assert_eq!(p.pro_prep_secs, 100, "prep balance must ride along");
@@ -264,5 +264,34 @@ mod tests {
         assert!(loaded.focus_mode);
         assert!(RoundProgress::from_saved_json("{nope").is_err());
         assert!(RoundProgress::from_saved_json(r#"{"step":"four"}"#).is_err());
+    }
+
+    #[test]
+    fn both_view_round_trips_and_shows_both_sheets() {
+        let saved = RoundProgress {
+            tab: SheetView::Both,
+            ..RoundProgress::default()
+        };
+        let json = serde_json::to_string(&saved).unwrap_or_default();
+        let Ok(loaded) = RoundProgress::from_saved_json(&json) else {
+            panic!("both view must reload");
+        };
+        assert_eq!(loaded.tab(), SheetView::Both);
+        assert!(SheetView::Both.shows(Side::Pro));
+        assert!(SheetView::Both.shows(Side::Con));
+        assert!(SheetView::Pro.shows(Side::Pro) && !SheetView::Pro.shows(Side::Con));
+        assert_eq!(SheetView::from_side(Side::Con), SheetView::Con);
+        assert!(!SheetView::Con.is_both() && SheetView::Both.is_both());
+    }
+
+    #[test]
+    fn legacy_single_sheet_save_loads_as_that_sheet() {
+        // A save written before the Both view existed spelled the tab
+        // with `Side`'s variant names; it must still load, unchanged.
+        let Ok(loaded) = RoundProgress::from_saved_json(r#"{"step":2,"tab":"Con"}"#) else {
+            panic!("legacy save shape must load");
+        };
+        assert_eq!(loaded.tab(), SheetView::Con);
+        assert_eq!(loaded.step(), 2);
     }
 }

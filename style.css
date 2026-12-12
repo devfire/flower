@@ -183,10 +183,21 @@ button, input, textarea { font: inherit; color: inherit; }
 .tab-hint { font-family: "Nunito", sans-serif; font-size: .72rem; font-weight: 700; color: var(--muted); }
 .tab-pro.tab-on { background: var(--blue); border-color: var(--blue-deep); box-shadow: 0 6px 16px rgba(94,163,216,.4); }
 .tab-con.tab-on { background: var(--mint); border-color: var(--mint-deep); box-shadow: 0 6px 16px rgba(79,191,139,.35); }
+/* Both stacked: the gradient runs Pro blue -> Con mint, like the divider. */
+.tab-both.tab-on { background: linear-gradient(90deg, var(--blue), var(--mint)); border-color: var(--blue-deep); box-shadow: 0 6px 16px rgba(94,163,216,.35); }
 .tab-arrow { color: var(--muted); font-weight: 800; }
 /* Issue #20: inactive interactive sheet stays mounted (focus/caret/scroll
    survive tab and step changes); only visibility toggles. */
 .sheet-hidden { display: none; }
+/* Both view only: clear break between Pro's case (above) and Con's
+   (below) on the single stacked scroll. Compound selector so the
+   hidden state wins over .sheet-divider's flex at equal specificity. */
+.sheet-divider { display: flex; align-items: center; gap: 12px; margin: 22px 0 18px; }
+.sheet-divider.sheet-hidden { display: none; }
+.sheet-divider-tag { font-family: "Fredoka", sans-serif; font-weight: 600; font-size: .95rem; padding: 4px 12px; border: 2px solid var(--border); border-radius: 999px; white-space: nowrap; }
+.sheet-divider-pro { background: #d9edfb; }
+.sheet-divider-con { background: #fde2cf; }
+.sheet-divider-line { flex: 1; min-width: 24px; border-top: 3px dashed var(--blue-deep); }
 /* Columns filtered out for this sheet + speaking order stay mounted
    (text/caret survive a flip back); only their grid slot disappears.
    Compound selectors: a lone .fh-hidden loses to the later .fh
