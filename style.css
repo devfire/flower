@@ -125,6 +125,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .field input:focus, .field textarea:focus, .fr-title input:focus, .cell textarea:focus {
   outline: 3px solid var(--sky); border-color: var(--blue-deep);
 }
+#field-topic { resize: vertical; line-height: 1.45; }
 .topic-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: -4px; }
 .topic-note { font-family: "Nunito", sans-serif; font-size: .82rem; color: var(--muted); font-weight: 700; margin: 0; }
 

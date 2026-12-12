@@ -63,10 +63,10 @@ where
                 <div class="setup-grid">
                     <label class="field field-wide">
                         <span>"Resolution / topic"</span>
-                        <input type="text" id="field-topic" placeholder="Resolved: …"
+                        <textarea id="field-topic" rows="2" placeholder="Resolved: …"
                             on:focus=move |_| insert_ctx.focus(TextTarget::Topic)
                             prop:value=move || state.topic.get()
-                            on:input={let s = state.clone(); move |ev| { s.topic.set(event_target_value(&ev)); save(&s); }} />
+                            on:input={let s = state.clone(); move |ev| { s.topic.set(event_target_value(&ev)); save(&s); }}></textarea>
                     </label>
                     <div class="field-wide topic-row">
                         {move || {
