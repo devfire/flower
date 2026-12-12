@@ -69,7 +69,7 @@ pub(crate) fn hero_header(props: HeroProps) -> impl IntoView {
                             // An empty flow has nothing to lose, so the
                             // example loads straight away; only a flow
                             // with content asks first.
-                            if st_sample.snapshot().is_empty() {
+                            if st_sample.is_empty_untracked() {
                                 st_sample.replace(RoundData::sample());
                                 save(&st_sample);
                                 reset_round_walk.run(());

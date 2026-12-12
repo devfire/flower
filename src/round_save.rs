@@ -1,6 +1,8 @@
 //! Save repair: parsing/normalising stored rounds and storage keys.
 
-use crate::model::{RoundData, RowData};
+use crate::model::RoundData;
+#[cfg(test)]
+use crate::model::RowData;
 
 impl RoundData {
     /// Parse a saved round, repairing anything a truncated, older, or
@@ -78,7 +80,7 @@ impl RoundData {
             .iter()
             .chain(&self.con_rows)
             .flat_map(|row| row.cells.iter())
-            .flat_map(crate::model::CellData::materialised_items)
+            .flat_map(|cell| cell.items.iter())
             .map(|item| item.id)
             .max()
             .unwrap_or(0)
@@ -122,6 +124,7 @@ impl RoundData {
 
     /// True when nothing a judge typed or marked would be lost by replacing
     /// this round (whitespace alone does not count).
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         let blank = |s: &str| s.trim().is_empty();
         let row_blank = |r: &RowData| r.cells.iter().all(|c| c.is_blank() && !c.is_marked());

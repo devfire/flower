@@ -344,11 +344,12 @@ pub fn summary_prompt(round: &RoundData) -> String {
         let _ = writeln!(prompt, "\n{side} sheet (their arguments, top to bottom):");
         for row in rows {
             // Reply targets by id, labelled as the judge sees them:
-            // "{speech} #{n}" within this row.
+            // "{speech} #{n}" within this row. Legacy empty-`items` cells
+            // have id 0, so only materialised `cell.items` can be targets.
             let mut labels: std::collections::HashMap<u64, String> =
                 std::collections::HashMap::new();
             for (col, cell) in row.cells.iter().enumerate() {
-                for (index, item) in cell.materialised_items().iter().enumerate() {
+                for (index, item) in cell.items.iter().enumerate() {
                     if item.id != 0 {
                         labels.insert(item.id, format!("{} #{}", SPEECH_COLS[col].full, index + 1));
                     }
@@ -357,28 +358,24 @@ pub fn summary_prompt(round: &RoundData) -> String {
             let mut cells = String::new();
             for &col in &round.speaking_order.column_order() {
                 if let Some(cell) = row.cells.get(col) {
-                    for (index, item) in cell.materialised_items().iter().enumerate() {
-                        let text = item.text.trim();
-                        if text.is_empty() {
-                            continue;
+                    let speech = SPEECH_COLS[col].full;
+                    if cell.items.is_empty() {
+                        write_summary_item(&mut cells, speech, 1, &cell.text, cell.mark, None);
+                    } else {
+                        for (index, item) in cell.items.iter().enumerate() {
+                            let reply = item
+                                .reply_to_id
+                                .and_then(|id| labels.get(&id))
+                                .map(String::as_str);
+                            write_summary_item(
+                                &mut cells,
+                                speech,
+                                index + 1,
+                                &item.text,
+                                item.mark,
+                                reply,
+                            );
                         }
-                        let mark = item.mark.label();
-                        let reply = item.reply_to_id.and_then(|id| labels.get(&id));
-                        let _ = write!(
-                            cells,
-                            "\n  - {} #{}: {text}{}{}",
-                            SPEECH_COLS[col].full,
-                            index + 1,
-                            if mark.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" [{mark}]")
-                            },
-                            match reply {
-                                Some(label) => format!(" (reply to {label})"),
-                                None => String::new(),
-                            }
-                        );
                     }
                 }
             }
@@ -393,6 +390,28 @@ pub fn summary_prompt(round: &RoundData) -> String {
     }
     let _ = writeln!(prompt, "\n{}", round.decision_text());
     prompt
+}
+
+fn write_summary_item(
+    out: &mut String,
+    speech: &str,
+    number: usize,
+    raw_text: &str,
+    mark: crate::model::Mark,
+    reply: Option<&str>,
+) {
+    let text = raw_text.trim();
+    if text.is_empty() {
+        return;
+    }
+    let _ = write!(out, "\n  - {speech} #{number}: {text}");
+    let mark_label = mark.label();
+    if !mark_label.is_empty() {
+        let _ = write!(out, " [{mark_label}]");
+    }
+    if let Some(label) = reply {
+        let _ = write!(out, " (reply to {label})");
+    }
 }
 
 #[cfg(test)]

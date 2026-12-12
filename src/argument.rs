@@ -37,15 +37,22 @@ impl ItemTag {
     }
 }
 
+/// Case-insensitive ASCII prefix match without allocating a lowercased copy.
+fn starts_with_ignore_ascii_case(text: &str, prefix: &str) -> bool {
+    text.get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+}
+
 /// Tag implied by how the text starts ("Turn: …", "T: …", "⚖️ …"), so a
 /// judge typing fast gets the chip for free. An explicit chip tap wins.
 #[must_use]
 pub fn detect_tag(text: &str) -> Option<ItemTag> {
     let trimmed = text.trim_start();
-    let lower = trimmed.to_ascii_lowercase();
-    if trimmed.starts_with('⚖') || lower.starts_with("weigh") {
+    if trimmed.starts_with('⚖') || starts_with_ignore_ascii_case(trimmed, "weigh") {
         Some(ItemTag::Weighing)
-    } else if lower.starts_with("turn") || lower.starts_with("t:") {
+    } else if starts_with_ignore_ascii_case(trimmed, "turn")
+        || starts_with_ignore_ascii_case(trimmed, "t:")
+    {
         Some(ItemTag::Turn)
     } else {
         None
@@ -84,11 +91,9 @@ pub fn parse_at_reply(text: &str) -> Option<usize> {
 /// middle of a sub-point starts the next sub-point with the remainder.
 #[must_use]
 pub fn split_at_byte(text: &str, byte: usize) -> (String, String) {
-    let mut at = byte.min(text.len());
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    (text[..at].to_owned(), text[at..].to_owned())
+    let at = text.floor_char_boundary(byte);
+    let (before, after) = text.split_at(at);
+    (before.to_owned(), after.to_owned())
 }
 
 /// One mini-block inside a speech cell.
@@ -156,6 +161,8 @@ mod tests {
         );
         assert_eq!(detect_tag("No brinkmanship link"), None);
         assert_eq!(detect_tag("Terry said turn the page"), None);
+        assert_eq!(detect_tag("é"), None);
+        assert_eq!(detect_tag("  T: uppercase"), Some(ItemTag::Turn));
     }
 
     #[test]

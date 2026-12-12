@@ -316,6 +316,52 @@ impl RoundState {
         self.snapshot_with_tracking(false)
     }
 
+    /// True when nothing a judge typed or marked would be lost by replacing
+    /// this round (untracked, zero-allocation mirror of `RoundData::is_empty`).
+    #[must_use]
+    pub fn is_empty_untracked(&self) -> bool {
+        let Self {
+            topic,
+            pro_team,
+            con_team,
+            speaking_order: _,
+            pro_rows,
+            con_rows,
+            notes,
+            winner,
+            rfd,
+            next_id: _,
+            next_item_id: _,
+            deleting_row: _,
+            save_failed: _,
+            recovery_notice: _,
+            owner: _,
+        } = self;
+        let is_blank_sig = |sig: &RwSignal<String>| sig.with_untracked(|s| s.trim().is_empty());
+        let rows_blank = |rows: &RwSignal<Vec<RowState>>| {
+            rows.with_untracked(|rows| {
+                rows.iter().all(|row| {
+                    row.cells.iter().all(|cell| {
+                        cell.items.with_untracked(|items| {
+                            items.iter().all(|item| {
+                                item.text.with_untracked(|t| t.trim().is_empty())
+                                    && item.mark.get_untracked() == Mark::None
+                            })
+                        })
+                    })
+                })
+            })
+        };
+        is_blank_sig(topic)
+            && is_blank_sig(pro_team)
+            && is_blank_sig(con_team)
+            && is_blank_sig(notes)
+            && winner.get_untracked().is_none()
+            && is_blank_sig(rfd)
+            && rows_blank(pro_rows)
+            && rows_blank(con_rows)
+    }
+
     /// Tracked dropped-argument derivation for the ballot hints: reads
     /// (subscribes the caller to) only the inputs `dropped_arguments`
     /// actually uses — speaking order and the row cells — so
@@ -550,6 +596,34 @@ mod tests {
         let data = distinctive_round();
         let state = RoundState::from_data(data.clone());
         assert_round_eq(&state.snapshot(), &data);
+    }
+
+    #[test]
+    fn is_empty_untracked_matches_round_data_is_empty() {
+        let blank = RoundState::from_data(RoundData::default());
+        assert!(blank.is_empty_untracked());
+        assert_eq!(blank.is_empty_untracked(), blank.snapshot().is_empty());
+
+        blank.topic.set("   \n\t ".to_owned());
+        blank.pro_rows.get_untracked()[0].cells[0]
+            .items
+            .get_untracked()[0]
+            .text
+            .set("  ".to_owned());
+        assert!(blank.is_empty_untracked());
+
+        let marked = RoundState::from_data(RoundData::default());
+        marked.pro_rows.get_untracked()[0].cells[0]
+            .items
+            .get_untracked()[0]
+            .mark
+            .set(Mark::Dropped);
+        assert!(!marked.is_empty_untracked());
+        assert_eq!(marked.is_empty_untracked(), marked.snapshot().is_empty());
+
+        let sample = RoundState::from_data(RoundData::sample());
+        assert!(!sample.is_empty_untracked());
+        assert_eq!(sample.is_empty_untracked(), sample.snapshot().is_empty());
     }
 
     #[test]

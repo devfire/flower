@@ -231,10 +231,7 @@ pub(crate) fn reply_in_next_column(
 /// DOM id of a sub-point textarea in the interactive sheet. Print-only
 /// sheets render no ids, so focus restore cannot hit a hidden duplicate.
 pub(crate) fn flow_cell_id(side: Side, row_id: u32, col: usize, item_id: u64) -> String {
-    format!(
-        "flow-{}-{row_id}-{col}-{item_id}",
-        side.label().to_lowercase()
-    )
+    format!("flow-{}-{row_id}-{col}-{item_id}", side.slug())
 }
 
 /// DOM selection offsets count UTF-16 code units; Rust strings index by

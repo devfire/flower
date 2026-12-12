@@ -61,14 +61,24 @@ impl SheetView {
 }
 
 impl Side {
-    pub fn label(self) -> &'static str {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
         match self {
             Side::Pro => "Pro",
             Side::Con => "Con",
         }
     }
 
-    pub fn other(self) -> Self {
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Side::Pro => "pro",
+            Side::Con => "con",
+        }
+    }
+
+    #[must_use]
+    pub const fn other(self) -> Self {
         match self {
             Side::Pro => Side::Con,
             Side::Con => Side::Pro,
@@ -182,6 +192,7 @@ impl CellData {
     }
 
     /// Any effective mark at all (legacy fallback included).
+    #[cfg(test)]
     #[must_use]
     pub fn is_marked(&self) -> bool {
         if self.items.is_empty() {
@@ -194,7 +205,11 @@ impl CellData {
     /// No effective text (whitespace-only sub-points do not count).
     #[must_use]
     pub fn is_blank(&self) -> bool {
-        self.joined_text().trim().is_empty()
+        if self.items.is_empty() {
+            self.text.trim().is_empty()
+        } else {
+            self.items.iter().all(|item| item.text.trim().is_empty())
+        }
     }
 
     /// First non-blank sub-point text, trimmed, for display names.
@@ -1042,7 +1057,7 @@ mod tests {
                     "Crossfire" | "Grand Crossfire" => None,
                     _ => step.side,
                 };
-                assert_eq!(sheet_for(&step), expected, "{order:?} {}", step.title);
+                assert_eq!(sheet_for(step), expected, "{order:?} {}", step.title);
             }
         }
     }

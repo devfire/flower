@@ -149,7 +149,7 @@ pub fn cell_propagations(
 ) -> [CellPropagation; SPEECH_COLS.len()] {
     let mut props = [CellPropagation::default(); SPEECH_COLS.len()];
     let mut extended_span: Option<(usize, usize)> = None;
-    for (pos, col) in order.sheet_columns_iter(sheet).enumerate() {
+    for (pos, &col) in order.sheet_columns(sheet).iter().enumerate() {
         if cells.get(col).is_some_and(|cell| cell.mark.is_extended()) {
             extended_span = Some(match extended_span {
                 Some((start, _)) => (start, pos),
@@ -158,8 +158,9 @@ pub fn cell_propagations(
         }
     }
     if let Some((start, end)) = extended_span {
-        for (pos, col) in order
-            .sheet_columns_iter(sheet)
+        for (pos, &col) in order
+            .sheet_columns(sheet)
+            .iter()
             .enumerate()
             .skip(start)
             .take(end - start + 1)

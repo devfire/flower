@@ -10,7 +10,7 @@ use leptos::prelude::*;
 pub(crate) struct SetupProps<F, G, H> {
     pub(crate) state: RoundState,
     pub(crate) nsda_topic: RwSignal<NsdaTopic>,
-    pub(crate) guide: Signal<[GuideStep; GUIDE.len()]>,
+    pub(crate) guide: Signal<&'static [GuideStep; GUIDE.len()]>,
     pub(crate) step: RwSignal<usize>,
     pub(crate) timer_label: RwSignal<String>,
     pub(crate) timer_secs: RwSignal<i32>,

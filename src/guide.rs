@@ -216,7 +216,7 @@ impl SpeakingOrder {
     /// Canonical `SPEECH_COLS` indices in speaking order: pairs swap
     /// (Constructives, Rebuttals, Summaries, Final Focuses).
     #[must_use]
-    pub fn column_order(self) -> [usize; SPEECH_COLS.len()] {
+    pub const fn column_order(self) -> [usize; SPEECH_COLS.len()] {
         match self {
             Self::ProFirst => [0, 1, 2, 3, 4, 5, 6, 7],
             Self::ConFirst => [1, 0, 3, 2, 5, 4, 7, 6],
@@ -242,27 +242,11 @@ impl SpeakingOrder {
 
     /// Side speaking first in this order.
     #[must_use]
-    pub fn first_speaker(self) -> Side {
+    pub const fn first_speaker(self) -> Side {
         match self {
             Self::ProFirst => Side::Pro,
             Self::ConFirst => Side::Con,
         }
-    }
-
-    /// Iterator over canonical columns shown on `sheet`, in speaking order.
-    pub fn sheet_columns_iter(self, sheet: Side) -> impl Iterator<Item = usize> {
-        let first = self.first_speaker();
-        self.column_order().into_iter().filter(move |&col| {
-            let Some(speech) = SPEECH_COLS.get(col) else {
-                return false;
-            };
-            match col {
-                0 | 1 => speech.side == sheet,
-                2 | 3 => sheet != speech.side || speech.side != first,
-                4..=7 => true,
-                _ => false,
-            }
-        })
     }
 
     /// Canonical columns shown on `sheet`, in speaking order. A
@@ -273,15 +257,20 @@ impl SpeakingOrder {
     /// both sheets. Hence each sheet shows 6 or 7 of the 8 columns:
     /// e.g. ProFirst/Pro = 0,3,4,5,6,7 and ConFirst/Con = 1,2,5,4,7,6.
     #[must_use]
-    pub fn sheet_columns(self, sheet: Side) -> Vec<usize> {
-        self.sheet_columns_iter(sheet).collect()
+    pub const fn sheet_columns(self, sheet: Side) -> &'static [usize] {
+        match (self, sheet) {
+            (Self::ProFirst, Side::Pro) => &[0, 3, 4, 5, 6, 7],
+            (Self::ProFirst, Side::Con) => &[1, 2, 3, 4, 5, 6, 7],
+            (Self::ConFirst, Side::Con) => &[1, 2, 5, 4, 7, 6],
+            (Self::ConFirst, Side::Pro) => &[0, 3, 2, 5, 4, 7, 6],
+        }
     }
 
     /// Position of `col` within `sheet`'s filtered columns, or
     /// `None` when that speech is not flowed on this sheet.
     #[must_use]
     pub fn sheet_position(self, sheet: Side, col: usize) -> Option<usize> {
-        self.sheet_columns_iter(sheet).position(|c| c == col)
+        self.sheet_columns(sheet).iter().position(|&c| c == col)
     }
 
     /// 1-based CSS grid column presenting `col` on `sheet`: the first
@@ -320,64 +309,56 @@ impl SpeakingOrder {
     /// `flow_col`; only their sequence (and order-sensitive bubble
     /// wording such as “first speech” / “last speech”) changes.
     #[must_use]
-    pub fn guide(self) -> [GuideStep; GUIDE.len()] {
-        if self == Self::ProFirst {
-            return GUIDE;
+    pub const fn guide(self) -> &'static [GuideStep; GUIDE.len()] {
+        match self {
+            Self::ProFirst => &GUIDE_PRO_FIRST,
+            Self::ConFirst => &GUIDE_CON_FIRST,
         }
-        // Flowed steps take speeches in `column_order`, so pairs swap exactly
-        // as the columns do; crossfires keep their slots.
-        let order = self.column_order();
-        let mut next = 0;
-        let mut guide = GUIDE.map(|step| {
-            if step.flow_col.is_none() {
-                return step;
-            }
-            let col = order[next];
-            next += 1;
-            GUIDE
-                .iter()
-                .copied()
-                .find(|s| s.flow_col == Some(col))
-                .unwrap_or(step)
-        });
-        // Order-sensitive wording is keyed by speech, not by walk position.
-        edit_speech(&mut guide, 1, |s| {
-            s.bubble = "First speech! Just catch the big ideas — nobody flows every word. ♡";
-            s.listen_for =
-                "“Our first contention is…” — each contention is a new row on the Con sheet.";
-            s.do_it = "Start one row per contention. Write 3–6 words: the claim + why it matters (the “impact”).";
-        });
-        edit_speech(&mut guide, 0, |s| {
-            s.bubble = "Flip to the Pro sheet — their case gets its own page, just like paper!";
-        });
-        edit_speech(&mut guide, 3, |s| {
-            s.bubble = "Now they answer each other! Write answers in the box directly RIGHT of the argument. ➜";
-        });
-        edit_speech(&mut guide, 2, |s| {
-            s.bubble =
-                "Same thing, other direction — Pro answers Con on the Con sheet. You’ve got this!";
-        });
-        edit_speech(&mut guide, 5, |s| {
-            s.bubble =
-                "Summaries = “extend” time. If they carry an argument forward, draw your arrow ➜!";
-        });
-        edit_speech(&mut guide, 4, |s| {
-            s.bubble = "Pro does the same — which of their arguments survive?";
-        });
-        edit_speech(&mut guide, 7, |s| {
-            s.bubble = "Final Focus = “judge, vote for us because…”. Listen for weighing! ⚖️";
-            s.listen_for = "Con's #1 reason + weighing words: bigger, sooner, more likely, “even if they win…”";
-        });
-        edit_speech(&mut guide, 6, |s| {
-            s.bubble = "Last speech! After this, the ballot below walks you through deciding.";
-        });
-        guide
     }
 }
 
-/// Applies `edit` to the walk's step for canonical speech column `col`.
-fn edit_speech(guide: &mut [GuideStep], col: usize, edit: impl FnOnce(&mut GuideStep)) {
-    if let Some(step) = guide.iter_mut().find(|s| s.flow_col == Some(col)) {
-        edit(step);
-    }
-}
+const GUIDE_PRO_FIRST: [GuideStep; GUIDE.len()] = GUIDE;
+
+/// Guided walk when Con speaks first: flowed pairs swap to match
+/// `SpeakingOrder::ConFirst.column_order()`, crossfires keep their
+/// slots, and order-sensitive wording follows the new sequence.
+const GUIDE_CON_FIRST: [GuideStep; GUIDE.len()] = [
+    GuideStep {
+        bubble: "First speech! Just catch the big ideas — nobody flows every word. ♡",
+        listen_for: "“Our first contention is…” — each contention is a new row on the Con sheet.",
+        do_it: "Start one row per contention. Write 3–6 words: the claim + why it matters (the “impact”).",
+        ..GUIDE[1]
+    },
+    GuideStep {
+        bubble: "Flip to the Pro sheet — their case gets its own page, just like paper!",
+        ..GUIDE[0]
+    },
+    GUIDE[2],
+    GuideStep {
+        bubble: "Now they answer each other! Write answers in the box directly RIGHT of the argument. ➜",
+        ..GUIDE[4]
+    },
+    GuideStep {
+        bubble: "Same thing, other direction — Pro answers Con on the Con sheet. You’ve got this!",
+        ..GUIDE[3]
+    },
+    GUIDE[5],
+    GuideStep {
+        bubble: "Summaries = “extend” time. If they carry an argument forward, draw your arrow ➜!",
+        ..GUIDE[7]
+    },
+    GuideStep {
+        bubble: "Pro does the same — which of their arguments survive?",
+        ..GUIDE[6]
+    },
+    GUIDE[8],
+    GuideStep {
+        bubble: "Final Focus = “judge, vote for us because…”. Listen for weighing! ⚖️",
+        listen_for: "Con's #1 reason + weighing words: bigger, sooner, more likely, “even if they win…”",
+        ..GUIDE[10]
+    },
+    GuideStep {
+        bubble: "Last speech! After this, the ballot below walks you through deciding.",
+        ..GUIDE[9]
+    },
+];
