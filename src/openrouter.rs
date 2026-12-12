@@ -20,8 +20,8 @@ use crate::model::{RoundData, SPEECH_COLS};
 const AUTH_URL: &str = "https://openrouter.ai/auth";
 const KEYS_URL: &str = "https://openrouter.ai/api/v1/auth/keys";
 const CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
-/// Free-tier routing model: a connected account is still required (it
-/// owns the key), but summaries cost the judge nothing.
+/// Summary model on the judge's own `OpenRouter` account: their
+/// credits pay per summary, so a connected account is required.
 const SUMMARY_MODEL: &str = "openai/gpt-6.2-sol";
 /// AI summary prompts, externalized to `prompts/` for easy editing;
 /// bundled at compile time (same pattern as `topics.json`). Edit those
