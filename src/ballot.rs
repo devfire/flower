@@ -68,34 +68,108 @@ pub(crate) fn DroppedHints(state: RoundState, step: RwSignal<usize>) -> impl Int
     }
 }
 
+/// Monotonic token identifying one in-flight AI summary request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use = "pass this token to AiSummaryState::finish so stale completions are ignored"]
+pub(crate) struct SummaryRequest(u64);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum AiSummaryPhase {
+    #[default]
+    Idle,
+    Busy,
+    Ready(Summary),
+}
+
+/// Lifecycle of the ballot's AI summary panel.
+///
+/// Lifting this state into `App` and advancing `generation` on every
+/// round replacement or `OpenRouter` disconnect guarantees two things:
+/// 1. The previous round's summary never stays visible on a new round.
+/// 2. An in-flight `openrouter::summarize` future whose token no longer
+///    matches is discarded instead of overwriting the new round.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AiSummaryState {
+    generation: u64,
+    phase: AiSummaryPhase,
+}
+
+impl AiSummaryState {
+    /// Start a new summary request, clearing any previous result and
+    /// returning a token that must still match when the request settles.
+    pub(crate) fn start(&mut self) -> SummaryRequest {
+        self.generation = self.generation.wrapping_add(1);
+        self.phase = AiSummaryPhase::Busy;
+        SummaryRequest(self.generation)
+    }
+
+    /// Whether `request` is still the active in-flight request.
+    #[must_use]
+    pub(crate) fn is_current(&self, request: SummaryRequest) -> bool {
+        self.generation == request.0 && matches!(self.phase, AiSummaryPhase::Busy)
+    }
+
+    /// Record the result of `request` if it is still the active in-flight
+    /// request. Returns `true` when applied, `false` when discarded as stale.
+    pub(crate) fn finish(&mut self, request: SummaryRequest, summary: Summary) -> bool {
+        if !self.is_current(request) {
+            return false;
+        }
+        self.phase = AiSummaryPhase::Ready(summary);
+        true
+    }
+
+    /// Clear any displayed summary, clear busy state, and invalidate any
+    /// in-flight request so its late completion is ignored.
+    pub(crate) fn reset(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.phase = AiSummaryPhase::Idle;
+    }
+
+    #[must_use]
+    pub(crate) fn is_busy(&self) -> bool {
+        matches!(self.phase, AiSummaryPhase::Busy)
+    }
+
+    #[must_use]
+    pub(crate) fn summary(&self) -> Option<&Summary> {
+        match &self.phase {
+            AiSummaryPhase::Ready(summary) => Some(summary),
+            AiSummaryPhase::Idle | AiSummaryPhase::Busy => None,
+        }
+    }
+}
+
 pub(crate) struct BallotProps {
     pub(crate) state: RoundState,
     pub(crate) step: RwSignal<usize>,
     pub(crate) copy_feedback: RwSignal<Option<&'static str>>,
     pub(crate) openrouter_key: RwSignal<Option<ApiKey>>,
+    pub(crate) ai_summary: RwSignal<AiSummaryState>,
 }
 
 fn ai_summary_button(
     state: RoundState,
     openrouter_key: RwSignal<Option<ApiKey>>,
-    ai_summary: RwSignal<Option<Summary>>,
-    ai_busy: RwSignal<bool>,
+    ai_summary: RwSignal<AiSummaryState>,
 ) -> impl IntoView {
     let st_click = state;
     view! {
-            <button class="btn btn-soft" aria-describedby="ai-summary-note" disabled=move || ai_busy.get() || openrouter_key.get().is_none()
+            <button class="btn btn-soft" aria-describedby="ai-summary-note" disabled=move || ai_summary.with(AiSummaryState::is_busy) || openrouter_key.get().is_none()
                 on:click=move |_| {
                     let Some(key) = openrouter_key.get_untracked() else { return };
                     let round = st_click.snapshot();
-                    ai_busy.set(true);
-                    ai_summary.set(None);
+                    let Some(request) = ai_summary.try_update(AiSummaryState::start) else { return };
                     spawn_local(async move {
                         let summary = openrouter::summarize(&key, &round).await;
-                        ai_summary.set(Some(summary));
-                        ai_busy.set(false);
+                        if ai_summary.with_untracked(|slot| slot.is_current(request)) {
+                            ai_summary.update(|slot| {
+                                slot.finish(request, summary);
+                            });
+                        }
                     });
                 }>
-                {move || if ai_busy.get() { "✨ Asking OpenRouter…" } else { "✨ AI summary of this round" }}
+                {move || if ai_summary.with(AiSummaryState::is_busy) { "✨ Asking OpenRouter…" } else { "✨ AI summary of this round" }}
             </button>
     }
 }
@@ -129,7 +203,7 @@ fn feedback_text(summary: &Summary, kind: Option<FeedbackKind>) -> String {
 }
 
 fn feedback_copy_button(
-    summary: RwSignal<Option<Summary>>,
+    ai_summary: RwSignal<AiSummaryState>,
     kind: Option<FeedbackKind>,
     status: RwSignal<Option<&'static str>>,
 ) -> impl IntoView {
@@ -141,7 +215,7 @@ fn feedback_copy_button(
     };
     view! {
         <button class="btn btn-soft" on:click=move |_| {
-            let Some(text) = summary.with_untracked(|s| s.as_ref().map(|s| feedback_text(s, kind))) else { return };
+            let Some(text) = ai_summary.with_untracked(|slot| slot.summary().map(|s| feedback_text(s, kind))) else { return };
             spawn_local(async move {
                 status.set(Some(if copy_text(&text).await { copied } else { "Copy failed — clipboard blocked by the browser" }));
             });
@@ -152,7 +226,7 @@ fn feedback_copy_button(
 fn ai_summary_output(
     openrouter_key: RwSignal<Option<ApiKey>>,
     copy_feedback: RwSignal<Option<&'static str>>,
-    ai_summary: RwSignal<Option<Summary>>,
+    ai_summary: RwSignal<AiSummaryState>,
 ) -> impl IntoView {
     view! {
         <div class="ai-summary no-print">
@@ -161,7 +235,7 @@ fn ai_summary_output(
             } else {
                 view! { <span class="ai-hint" id="ai-summary-note">"Sends the full flow to OpenRouter three times: once for your Reason for Decision and once for each team. All three requests can use credits."</span> }.into_any()
             }}
-            {move || ai_summary.with(|summary| summary.as_ref().map(|summary| {
+            {move || ai_summary.with(|slot| slot.summary().map(|summary| {
                 let sections = summary.iter().map(|(kind, result)| match result {
                     Ok(text) => view! {
                         <div class="ai-summary-box">
@@ -191,10 +265,9 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
         step,
         copy_feedback,
         openrouter_key,
+        ai_summary,
     } = props;
     let st_export = state.clone();
-    let ai_summary = RwSignal::new(None::<Summary>);
-    let ai_busy = RwSignal::new(false);
     view! {
             <section class="card ballot-card">
                 <h2>"3 · Your decision" </h2>
@@ -237,7 +310,7 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
                     }>"📋 Copy decision summary"</button>
                     <span class="copy-feedback" role="status" aria-live="polite">{move || copy_feedback.get().unwrap_or("")}</span>
                     <button class="btn btn-soft" on:click=move |_| print_page()>"🖨️ Print flow + ballot"</button>
-                    {ai_summary_button(state.clone(), openrouter_key, ai_summary, ai_busy)}
+                    {ai_summary_button(state.clone(), openrouter_key, ai_summary)}
                 </div>
                 {ai_summary_output(openrouter_key, copy_feedback, ai_summary)}
             </section>
@@ -296,5 +369,64 @@ mod tests {
         assert!(text.contains("Reason"), "{text}");
         assert!(text.contains("Pro dropped hard on - warming"), "{text}");
         assert!(text.contains("Winner:"), "{text}");
+    }
+
+    fn sample_summary(label: &str) -> Summary {
+        [
+            (FeedbackKind::Rfd, Ok(format!("RFD {label}"))),
+            (FeedbackKind::Pro, Ok(format!("Pro {label}"))),
+            (FeedbackKind::Con, Ok(format!("Con {label}"))),
+        ]
+    }
+
+    #[test]
+    fn reset_clears_previous_round_summary() {
+        let mut slot = AiSummaryState::default();
+        let req = slot.start();
+        assert!(slot.is_busy());
+        assert!(slot.summary().is_none());
+        assert!(slot.finish(req, sample_summary("round 1")));
+        assert!(!slot.is_busy());
+        assert_eq!(slot.summary(), Some(&sample_summary("round 1")));
+
+        slot.reset();
+        assert!(!slot.is_busy());
+        assert!(slot.summary().is_none());
+    }
+
+    #[test]
+    fn stale_in_flight_completion_after_reset_is_ignored() {
+        let mut slot = AiSummaryState::default();
+        let stale_req = slot.start();
+        assert!(slot.is_busy());
+        assert!(slot.is_current(stale_req));
+
+        // Judge starts a new round or disconnects OpenRouter while request is in flight.
+        slot.reset();
+        assert!(!slot.is_busy());
+        assert!(!slot.is_current(stale_req));
+
+        // Late completion from the previous round must not populate the new ballot.
+        assert!(!slot.finish(stale_req, sample_summary("stale round")));
+        assert!(!slot.is_busy());
+        assert!(slot.summary().is_none());
+    }
+
+    #[test]
+    fn stale_completion_does_not_overwrite_newer_in_flight_request() {
+        let mut slot = AiSummaryState::default();
+        let first_req = slot.start();
+        slot.reset();
+        let second_req = slot.start();
+
+        // First request resolves while second request is still in flight.
+        assert!(!slot.finish(first_req, sample_summary("round 1")));
+        assert!(slot.is_busy());
+        assert!(slot.summary().is_none());
+
+        // Second request resolves and populates the ballot.
+        assert!(slot.finish(second_req, sample_summary("round 2")));
+        assert!(!slot.is_busy());
+        assert_eq!(slot.summary(), Some(&sample_summary("round 2")));
     }
 }

@@ -1,5 +1,6 @@
 //! Page hero: title and round-level actions.
 
+use crate::ballot::AiSummaryState;
 use crate::confirm::PendingConfirm;
 use crate::model::RoundData;
 use crate::openrouter::{self, ApiKey};
@@ -13,6 +14,7 @@ pub(crate) struct HeroProps {
     pub(crate) reset_round_walk: Callback<()>,
     pub(crate) openrouter_key: RwSignal<Option<ApiKey>>,
     pub(crate) openrouter_status: RwSignal<Option<String>>,
+    pub(crate) ai_summary: RwSignal<AiSummaryState>,
 }
 
 pub(crate) fn hero_header(props: HeroProps) -> impl IntoView {
@@ -22,6 +24,7 @@ pub(crate) fn hero_header(props: HeroProps) -> impl IntoView {
         reset_round_walk,
         openrouter_key,
         openrouter_status,
+        ai_summary,
     } = props;
     let st_sample = state.clone();
     view! {
@@ -40,6 +43,7 @@ pub(crate) fn hero_header(props: HeroProps) -> impl IntoView {
                                 on:click=move |_| {
                                     openrouter::disconnect();
                                     openrouter_key.set(None);
+                                    ai_summary.update(AiSummaryState::reset);
                                     openrouter_status.set(Some("Disconnected from OpenRouter.".to_owned()));
                                 }>
                                 "✓ OpenRouter connected · Disconnect"

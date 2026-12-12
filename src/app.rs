@@ -1,4 +1,4 @@
-use crate::ballot::{BallotProps, ballot_card};
+use crate::ballot::{AiSummaryState, BallotProps, ballot_card};
 use crate::confirm::{PendingConfirm, confirm_dialog};
 use crate::flow_sheet::FlowSheet;
 use crate::hero::{HeroProps, hero_header};
@@ -148,6 +148,7 @@ pub fn App() -> impl IntoView {
     let timer_announcement = RwSignal::new(String::new());
     let running = RwSignal::new(false);
     let copy_feedback = RwSignal::new(None::<&'static str>);
+    let ai_summary = RwSignal::new(AiSummaryState::default());
     let interval = StoredValue::new_local(None::<Interval>);
     // Wall-clock deadline (performance.now ms) the running timer counts to.
     // Remaining time is derived from it on every tick, so background-tab
@@ -391,6 +392,7 @@ pub fn App() -> impl IntoView {
         set_step.run(0);
         timer_bank.update(TimerBank::reset_all_prep);
         prep_running.set(None);
+        ai_summary.update(AiSummaryState::reset);
         persist_progress.run(());
     });
     let start_new_round = Callback::new(move |()| {
@@ -420,6 +422,7 @@ pub fn App() -> impl IntoView {
                 reset_round_walk,
                 openrouter_key,
                 openrouter_status,
+                ai_summary,
             })}
             {confirm_dialog(pending_confirm, keep_confirm_button, app_owner, confirm_action)}
             {move || st_notice.recovery_notice.get().map(|notice| {
@@ -543,6 +546,7 @@ pub fn App() -> impl IntoView {
                 step,
                 copy_feedback,
                 openrouter_key,
+                ai_summary,
             })}
             </main>
 
