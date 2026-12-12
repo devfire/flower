@@ -5,8 +5,11 @@
 //! DOM as raw HTML would let a hallucinated (or prompt-injected)
 //! `<script>` or `<img onerror>` run in the page, next to the stored
 //! `OpenRouter` key. Raw-HTML events from the source are therefore
-//! demoted to plain text (escaped on output), and link/image targets
-//! are rewritten to `#` unless they are web or mail links.
+//! demoted to plain text (escaped on output), heading attributes are
+//! disabled and stripped, Markdown images are dropped to their alt text
+//! (no external tracking/exfiltration fetches), and link targets are
+//! rewritten to `#` unless they are safe web, mail, fragment, or
+//! same-origin relative links.
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
 
@@ -16,44 +19,37 @@ fn is_safe_url(url: &str) -> bool {
         || url.starts_with("http://")
         || url.starts_with("mailto:")
         || url.starts_with('#')
-        || url.starts_with('/')
+        || (url.starts_with('/') && !url.starts_with("//") && !url.starts_with("/\\"))
 }
 
 fn markdown_options() -> Options {
-    Options::ENABLE_TABLES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_HEADING_ATTRIBUTES
+    Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS
 }
 
 /// Render Markdown to sanitised HTML for `inner_html`.
 #[must_use]
 pub fn render_markdown(source: &str) -> String {
-    let events = Parser::new_ext(source, markdown_options()).map(|event| match event {
-        Event::Html(html) | Event::InlineHtml(html) => Event::Text(html),
+    let events = Parser::new_ext(source, markdown_options()).filter_map(|event| match event {
+        Event::Html(html) | Event::InlineHtml(html) => Some(Event::Text(html)),
+        Event::Start(Tag::Heading { level, .. }) => Some(Event::Start(Tag::Heading {
+            level,
+            id: None,
+            classes: Vec::new(),
+            attrs: Vec::new(),
+        })),
         Event::Start(Tag::Link {
             link_type,
             dest_url,
             title,
             id,
-        }) if !is_safe_url(&dest_url) => Event::Start(Tag::Link {
+        }) if !is_safe_url(&dest_url) => Some(Event::Start(Tag::Link {
             link_type,
             dest_url: "#".into(),
             title,
             id,
-        }),
-        Event::Start(Tag::Image {
-            link_type,
-            dest_url,
-            title,
-            id,
-        }) if !is_safe_url(&dest_url) => Event::Start(Tag::Image {
-            link_type,
-            dest_url: "#".into(),
-            title,
-            id,
-        }),
-        other => other,
+        })),
+        Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => None,
+        other => Some(other),
     });
     let mut out = String::with_capacity(source.len());
     html::push_html(&mut out, events);
@@ -109,10 +105,34 @@ mod tests {
 
     #[test]
     fn dangerous_link_targets_are_rewritten() {
-        let html = render_markdown("[ok](https://example.com) [no](javascript:alert(1))");
+        let html = render_markdown(
+            "[ok](https://example.com) [rel](/path) [frag](#sec) \
+             [js](javascript:alert(1)) [proto](//evil.example/x) [bs](/\\evil.example/x)",
+        );
         assert!(html.contains("href=\"https://example.com\""), "{html}");
+        assert!(html.contains("href=\"/path\""), "{html}");
+        assert!(html.contains("href=\"#sec\""), "{html}");
         assert!(!html.contains("javascript:"), "{html}");
+        assert!(!html.contains("evil.example"), "{html}");
         assert!(html.contains("href=\"#\""), "{html}");
+    }
+
+    #[test]
+    fn heading_attributes_cannot_inject_html_attributes() {
+        let html = render_markdown("## Verdict {tabindex=0 autofocus onfocus=alert(1)}");
+        assert!(html.starts_with("<h2>"), "{html}");
+        assert!(!html.contains("<h2 "), "{html}");
+    }
+
+    #[test]
+    fn markdown_images_are_dropped_to_alt_text() {
+        let html = render_markdown(
+            "see ![chart](https://evil.example/track.png) and ![x](javascript:alert(1))",
+        );
+        assert!(!html.contains("<img"), "{html}");
+        assert!(!html.contains("evil.example"), "{html}");
+        assert!(!html.contains("javascript:"), "{html}");
+        assert!(html.contains("chart"), "{html}");
     }
 
     #[test]
