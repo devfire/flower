@@ -124,8 +124,7 @@ impl RoundData {
     /// this round (whitespace alone does not count).
     pub fn is_empty(&self) -> bool {
         let blank = |s: &str| s.trim().is_empty();
-        let row_blank =
-            |r: &RowData| blank(&r.title) && r.cells.iter().all(|c| c.is_blank() && !c.is_marked());
+        let row_blank = |r: &RowData| r.cells.iter().all(|c| c.is_blank() && !c.is_marked());
         blank(&self.topic)
             && blank(&self.pro_team)
             && blank(&self.con_team)

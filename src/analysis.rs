@@ -9,7 +9,7 @@ use crate::model::{Mark, RoundData, RowData, Side};
 pub struct DroppedArgument {
     pub owner: Side,
     pub answerer: Side,
-    /// Row title if the judge gave one, else the argument's own text.
+    /// The argument's own text (its Constructive cell, else first filled cell).
     pub name: String,
     /// Judge tapped 💤 on this row: surface it even if an answer box has
     /// text (the judge judged it not an answer) or rebuttal is not over.
@@ -24,7 +24,7 @@ pub struct DroppedArgument {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct MarkedArgument {
     pub owner: Side,
-    /// Row title if given, else the argument's own text.
+    /// The argument's own text (its Constructive cell, else first filled cell).
     pub name: String,
     /// Speech (`SPEECH_COLS` full name) of the first cell with the mark
     /// in the round's speaking order.
@@ -77,10 +77,6 @@ impl ThreadPosition {
 }
 
 fn row_display_name(row: &RowData, origin_col: usize) -> String {
-    let title = row.title.trim();
-    if !title.is_empty() {
-        return title.to_owned();
-    }
     if let Some(origin) = row.cells.get(origin_col)
         && !origin.is_blank()
     {
@@ -102,7 +98,7 @@ impl RowData {
     ///
     /// Unanswered: the owner's Summary or Final Focus (its last two
     /// speeches) is already over, this cell is blank and unmarked,
-    /// the contention exists (title or Constructive text), and an
+    /// the contention exists (Constructive text), and an
     /// opponent cell after the Constructive and before this speech
     /// has text: the attack this speech had the chance to answer.
     /// An explicit mark (dropped/extended/key) suppresses it: the
@@ -158,11 +154,10 @@ impl RowData {
             .collect();
         let origin_col = SpeakingOrder::origin_col(sheet);
         let origin_pos = order.position_of(origin_col).unwrap_or(0);
-        let has_origin = !self.title.trim().is_empty()
-            || self
-                .cells
-                .get(origin_col)
-                .is_some_and(|cell| !cell.is_blank());
+        let has_origin = self
+            .cells
+            .get(origin_col)
+            .is_some_and(|cell| !cell.is_blank());
         // The owner's speeches after Constructive + Rebuttal are its
         // Summary and Final Focus: the chances to answer an attack
         // on its own contention.
@@ -361,8 +356,8 @@ impl RoundData {
 mod tests {
     use super::*;
 
-    fn make_row(title: &str, texts: &[(usize, &str)], marks: &[(usize, Mark)]) -> RowData {
-        let mut row = RowData::new(1, title);
+    fn make_row(texts: &[(usize, &str)], marks: &[(usize, Mark)]) -> RowData {
+        let mut row = RowData::new(1);
         for &(col, text) in texts {
             row.cells[col].text = text.to_owned();
         }
@@ -438,12 +433,8 @@ mod tests {
             )[4]
             .unanswered
         );
-        let titled = make_row("C1: Oceans", &[(3, "Attack")], &[]);
-        assert!(
-            titled.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, Some(CON_SUMMARY_STEP))[4]
-                .unanswered,
-            "a titled row is a contention even before its text is flowed"
-        );
+        // (A row with no Constructive text is not yet a contention: see
+        // `no_origin` above.)
         // No guided step (print sheet): timing unknown, never inferred.
         let row = make_row("", &base, &[]);
         assert!(!row.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None)[4].unanswered);

@@ -134,16 +134,14 @@ impl CellState {
 #[derive(Clone)]
 pub struct RowState {
     pub id: u32,
-    pub title: RwSignal<String>,
     pub cells: [CellState; SPEECH_COLS.len()],
 }
 
 impl RowState {
     fn from_data(data: &RowData, next_item_id: &mut u64) -> Self {
-        let RowData { id, title, cells } = data;
+        let RowData { id, cells } = data;
         Self {
             id: *id,
-            title: RwSignal::new(title.clone()),
             cells: cells
                 .each_ref()
                 .map(|c| CellState::from_data(c, next_item_id)),
@@ -157,7 +155,6 @@ impl RowState {
     fn to_data(&self, tracked: bool) -> RowData {
         RowData {
             id: self.id,
-            title: read_signal(self.title, tracked),
             cells: self.cells.each_ref().map(|c| c.to_data(tracked)),
         }
     }
@@ -290,7 +287,7 @@ impl RoundState {
 
     /// Tracked dropped-argument derivation for the ballot hints: reads
     /// (subscribes the caller to) only the inputs `dropped_arguments`
-    /// actually uses — speaking order and the row titles/cells — so
+    /// actually uses — speaking order and the row cells — so
     /// typing in the topic, team, notes, winner, or RFD fields never
     /// re-derives hints. The other `RoundData` fields are inert defaults
     /// the derivation never reads; every field is named so a new field
@@ -440,7 +437,7 @@ impl RoundState {
         };
         self.next_id.set(next);
         let mut counter = item_start;
-        let row = self.with_owner(|| RowState::from_data(&RowData::new(id, ""), &mut counter));
+        let row = self.with_owner(|| RowState::from_data(&RowData::new(id), &mut counter));
         self.next_item_id.set(item_after.max(counter));
         self.rows(side).update(|rows| rows.push(row));
         save(self);
@@ -507,7 +504,6 @@ mod tests {
             assert_eq!(actual_rows.len(), expected_rows.len());
             for (actual_row, expected_row) in actual_rows.iter().zip(expected_rows) {
                 assert_eq!(actual_row.id, expected_row.id);
-                assert_eq!(actual_row.title, expected_row.title);
                 assert_eq!(actual_row.cells.len(), expected_row.cells.len());
                 for (actual_cell, expected_cell) in actual_row.cells.iter().zip(&expected_row.cells)
                 {

@@ -230,15 +230,14 @@ impl SpeakingOrder {
     }
 
     /// 1-based CSS grid column presenting canonical column `col` in
-    /// this speaking order. Grid column 1 holds the argument title, so
-    /// speaking position 0 maps to grid column 2. Rendering every cell
-    /// once in canonical order and placing it with this column lets a
-    /// speaking-order flip re-sequence the existing DOM nodes via CSS
-    /// instead of remounting them (issue #26). Unknown columns keep
-    /// their canonical slot.
+    /// this speaking order: speaking position 0 maps to grid column 1.
+    /// Rendering every cell once in canonical order and placing it
+    /// with this column lets a speaking-order flip re-sequence the
+    /// existing DOM nodes via CSS instead of remounting them
+    /// (issue #26). Unknown columns keep their canonical slot.
     #[must_use]
     pub fn grid_column(self, col: usize) -> usize {
-        self.position_of(col).unwrap_or(col) + 2
+        self.position_of(col).unwrap_or(col) + 1
     }
 
     /// Side speaking first in this order.
@@ -283,14 +282,14 @@ impl SpeakingOrder {
         self.sheet_columns(sheet).iter().position(|&c| c == col)
     }
 
-    /// 1-based CSS grid column presenting `col` on `sheet`: grid
-    /// column 1 is the argument title, so the first shown speech is
-    /// column 2. Hidden columns fall back to `grid_column`; they are
-    /// `display: none`, so their placement never renders.
+    /// 1-based CSS grid column presenting `col` on `sheet`: the first
+    /// shown speech is column 1. Hidden columns fall back to
+    /// `grid_column`; they are `display: none`, so their placement
+    /// never renders.
     #[must_use]
     pub fn sheet_grid_column(self, sheet: Side, col: usize) -> usize {
         self.sheet_position(sheet, col)
-            .map_or_else(|| self.grid_column(col), |pos| pos + 2)
+            .map_or_else(|| self.grid_column(col), |pos| pos + 1)
     }
 
     /// Canonical column where `owner`'s case is first written: that

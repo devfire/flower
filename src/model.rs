@@ -254,25 +254,25 @@ mod cells_serde {
 #[serde(default)]
 pub struct RowData {
     pub id: u32,
-    pub title: String,
     /// One cell per speech, by construction: the array length is
     /// `SPEECH_COLS.len()`, so a row with any other count will not compile.
     /// Loaded saves are padded or truncated by `cells_serde` on the way in.
+    /// Pre-removal saves carry a `title` field; unknown fields are
+    /// ignored on load, so they still decode.
     #[serde(deserialize_with = "cells_serde::deserialize")]
     pub cells: [CellData; SPEECH_COLS.len()],
 }
 
 impl Default for RowData {
     fn default() -> Self {
-        Self::new(0, "")
+        Self::new(0)
     }
 }
 
 impl RowData {
-    pub fn new(id: u32, title: &str) -> Self {
+    pub fn new(id: u32) -> Self {
         Self {
             id,
-            title: title.to_owned(),
             cells: std::array::from_fn(|_| CellData::default()),
         }
     }
@@ -437,11 +437,7 @@ mod tests {
         let round = RoundData::sample();
         for row in round.pro_rows.iter().chain(&round.con_rows) {
             for cell in &row.cells {
-                assert!(
-                    !cell.text.trim().is_empty(),
-                    "blank cell in {:?}",
-                    row.title
-                );
+                assert!(!cell.text.trim().is_empty(), "blank cell in row {}", row.id);
             }
         }
     }
@@ -460,14 +456,10 @@ mod tests {
     }
 
     #[test]
-    fn marks_titles_and_notes_count_as_content() {
+    fn marks_and_notes_count_as_content() {
         let mut by_mark = RoundData::default();
         by_mark.pro_rows[0].cells[0].mark = Mark::Dropped;
         assert!(!by_mark.is_empty());
-
-        let mut by_title = RoundData::default();
-        by_title.con_rows[0].title = "C1".to_owned();
-        assert!(!by_title.is_empty());
 
         let by_rfd = RoundData {
             rfd: "Pro wins on weighing".to_owned(),
@@ -520,7 +512,7 @@ mod tests {
                 assert_eq!(loaded.rfd, sample.rfd, "rfd lost when {field} missing");
             }
             if field != "pro_rows" {
-                assert_eq!(loaded.pro_rows[0].title, sample.pro_rows[0].title);
+                assert_eq!(loaded.pro_rows[0].id, sample.pro_rows[0].id);
                 assert_eq!(loaded.pro_rows[0].cells.len(), SPEECH_COLS.len());
             }
             // Repaired or not, next_id must stay usable for new rows.
@@ -540,13 +532,13 @@ mod tests {
 
     #[test]
     fn missing_nested_fields_default_instead_of_failing_the_round() {
-        // Row without title, cell without mark, round without next_id.
+        // Cell without mark, round without next_id.
         let json = r#"{"topic":"T","pro_rows":[{"id":7,"cells":[{"text":"kept"}]}]}"#;
         let Ok(loaded) = RoundData::from_saved_json(json) else {
             panic!("partially-missing save must load");
         };
         assert_eq!(loaded.topic, "T");
-        assert_eq!(loaded.pro_rows[0].title, "");
+        assert_eq!(loaded.pro_rows[0].id, 7);
         assert_eq!(loaded.pro_rows[0].cells[0].text, "kept");
         assert_eq!(loaded.pro_rows[0].cells[0].mark, Mark::None);
         assert!(loaded.next_id > 7);
@@ -779,9 +771,9 @@ mod tests {
         assert_eq!(pro.len(), 1);
         assert_eq!(pro[0].owner, Side::Pro);
         assert_eq!(pro[0].answerer, Side::Con);
-        assert_eq!(pro[0].name, "C1: Oceans");
+        assert_eq!(pro[0].name, "Plastic harms oceans");
 
-        // Untitled Con row falls back to the argument's own text.
+        // Con row is named by its own Constructive text.
         let con = con_round(None).dropped_arguments(4);
         assert_eq!(con.len(), 1);
         assert_eq!(con[0].owner, Side::Con);
@@ -857,7 +849,7 @@ mod tests {
             let dropped = round.dropped_arguments(step);
             assert_eq!(dropped.len(), 1, "explicit 💤 ignored at step {step}");
             assert!(dropped[0].explicit);
-            assert_eq!(dropped[0].name, "C1: Oceans");
+            assert_eq!(dropped[0].name, "Plastic harms oceans");
         }
         // Without the mark the same answered row is never flagged.
         assert!(pro_round(Some(3)).dropped_arguments(10).is_empty());
@@ -929,8 +921,8 @@ mod tests {
     fn grid_column_places_each_canonical_column_once_per_order() {
         // Issue #26: cells render once in canonical order and are
         // sequenced only by this CSS grid column, so it must be a
-        // permutation of 2..=9 (column 1 is the argument title) that
-        // agrees with column_order in both speaking orders.
+        // permutation of 1..=8 that agrees with column_order in both
+        // speaking orders.
         for order in [SpeakingOrder::ProFirst, SpeakingOrder::ConFirst] {
             let mut placed: Vec<usize> = (0..SPEECH_COLS.len())
                 .map(|col| order.grid_column(col))
@@ -938,17 +930,17 @@ mod tests {
             placed.sort_unstable();
             assert_eq!(
                 placed,
-                (2..=SPEECH_COLS.len() + 1).collect::<Vec<_>>(),
+                (1..=SPEECH_COLS.len()).collect::<Vec<_>>(),
                 "{order:?}"
             );
             for (pos, col) in order.column_order().iter().enumerate() {
-                assert_eq!(order.grid_column(*col), pos + 2, "{order:?} col {col}");
+                assert_eq!(order.grid_column(*col), pos + 1, "{order:?} col {col}");
             }
-            assert_eq!(order.grid_column(SPEECH_COLS.len()), SPEECH_COLS.len() + 2);
+            assert_eq!(order.grid_column(SPEECH_COLS.len()), SPEECH_COLS.len() + 1);
         }
-        assert_eq!(SpeakingOrder::ProFirst.grid_column(0), 2);
-        assert_eq!(SpeakingOrder::ConFirst.grid_column(0), 3);
-        assert_eq!(SpeakingOrder::ConFirst.grid_column(1), 2);
+        assert_eq!(SpeakingOrder::ProFirst.grid_column(0), 1);
+        assert_eq!(SpeakingOrder::ConFirst.grid_column(0), 2);
+        assert_eq!(SpeakingOrder::ConFirst.grid_column(1), 1);
     }
 
     #[test]
@@ -1007,7 +999,7 @@ mod tests {
                 "Pro Final Focus"
             ]
         );
-        // Grid placement on each sheet is a contiguous run from column 2.
+        // Grid placement on each sheet is a contiguous run from column 1.
         for order in [SpeakingOrder::ProFirst, SpeakingOrder::ConFirst] {
             assert_eq!(
                 order.first_speaker(),
@@ -1026,7 +1018,7 @@ mod tests {
                 );
                 for (pos, &col) in cols.iter().enumerate() {
                     assert_eq!(order.sheet_position(sheet, col), Some(pos));
-                    assert_eq!(order.sheet_grid_column(sheet, col), pos + 2);
+                    assert_eq!(order.sheet_grid_column(sheet, col), pos + 1);
                 }
                 for col in 0..SPEECH_COLS.len() {
                     if !cols.contains(&col) {
@@ -1162,12 +1154,12 @@ mod tests {
         let key = round.marked_arguments(Mark::Key);
         assert_eq!(key.len(), 1);
         assert_eq!(key[0].owner, Side::Pro);
-        assert_eq!(key[0].name, "C2: Health 🧸");
+        assert_eq!(key[0].name, "Microplastics → drinking water");
         assert_eq!(key[0].speech, "Pro Constructive");
         // One row per marked row, first marked speech wins.
         let extended = round.marked_arguments(Mark::Extended);
         assert_eq!(extended.len(), 1);
-        assert_eq!(extended[0].name, "C1: Oceans 🌊");
+        assert_eq!(extended[0].name, "Plastic → oceans, harms sea life");
         assert_eq!(extended[0].speech, "Con Rebuttal");
         let dropped = round.marked_arguments(Mark::Dropped);
         assert_eq!(dropped.len(), 1);
@@ -1177,15 +1169,15 @@ mod tests {
         let text = round.decision_text();
         assert!(text.contains("Winner: —"), "{text}");
         assert!(
-            text.contains("⭐ Key arguments:") && text.contains("C2: Health"),
+            text.contains("⭐ Key arguments:") && text.contains("Microplastics → drinking water"),
             "{text}"
         );
         assert!(
-            text.contains("➜ Extended arguments:") && text.contains("C1: Oceans"),
+            text.contains("➜ Extended arguments:") && text.contains("Plastic → oceans"),
             "{text}"
         );
         assert!(
-            text.contains("💤 Marked dropped:") && text.contains("C2: Alternatives"),
+            text.contains("💤 Marked dropped:") && text.contains("Compostables replace plastic"),
             "{text}"
         );
         // Unmarked round: no mark sections at all.

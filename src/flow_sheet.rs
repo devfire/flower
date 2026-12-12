@@ -53,11 +53,7 @@ pub(crate) fn FlowSheet(
     view! {
         <div class=sheet_class>
             <div class="flow-scroll">
-                <div class="flow-grid" style=move || format!("grid-template-columns: minmax(8rem, 11rem) repeat({}, minmax(6.5rem, 1fr)) auto;", speaking_order.get().sheet_columns(side).len())>
-                    <div class="fh fh-corner" style="grid-column: 1; grid-row: 1;">
-                        {format!("{} arguments ↓", side.label())}
-                        <span class="fh-sub">"one row = one argument"</span>
-                    </div>
+                <div class="flow-grid" style=move || format!("grid-template-columns: repeat({}, minmax(6.5rem, 1fr)) auto;", speaking_order.get().sheet_columns(side).len())>
                     {(0..SPEECH_COLS.len()).map(|col| {
                         let sc = SPEECH_COLS[col];
                         // Canonical render + CSS grid placement (issue #26):
@@ -150,13 +146,7 @@ fn FlowRow(
         }
     });
     view! {
-        <div class="fr-title" style=format!("grid-column: 1; grid-row: {};", row_index + 1)>
-            <input type="text" placeholder="Contention name…" aria-label=format!("{} argument {} title", side.label(), row_index)
-                prop:value=move || row.title.get()
-                on:input={let s = state.clone(); let r = row.clone(); move |ev| { r.title.set(event_target_value(&ev)); save(&s); }} />
-            <div class="title-print" aria-hidden="true">{move || row.title.get()}</div>
-        </div>
-        <div class="row-del-wrap no-print" style=move || format!("grid-column: {}; grid-row: {};", speaking_order.get().sheet_columns(side).len() + 2, row_index + 1)
+        <div class="row-del-wrap no-print" style=move || format!("grid-column: {}; grid-row: {};", speaking_order.get().sheet_columns(side).len() + 1, row_index + 1)
                 on:keydown=move |ev| {
                     if ev.key() == "Escape" { close_confirm(); }
                 }>
@@ -196,7 +186,6 @@ fn FlowRow(
                     && current_col
                         .is_some_and(|signal| matches!(signal.get(), Some(cur) if cur != col))
             };
-            let title_signal = row.title;
             let prop_row = row.clone();
             let propagation = Signal::derive(move || {
                 let step = guide_step.map(|s| s.get());
@@ -248,7 +237,7 @@ fn FlowRow(
                                 <div class="item-main">
                                     <textarea rows="1" class="item-input" id=item_dom_id
                                         placeholder=move || if tracked_index() == 0 { placeholder_for(side, col, speaking_order.get()) } else { "" }
-                                        aria-label=move || { let title = title_signal.get(); let title = title.trim(); let base = if title.is_empty() { format!("{}, {} argument {}", SPEECH_COLS[col].full, side.label(), row_index) } else { format!("{}, {} argument {}: {}", SPEECH_COLS[col].full, side.label(), row_index, title) }; format!("{base}, sub-point {}", tracked_index() + 1) }
+                                        aria-label=move || format!("{}, {} argument {}, sub-point {}", SPEECH_COLS[col].full, side.label(), row_index, tracked_index() + 1)
                                         prop:value=move || item.text.get()
                                         on:input={let s = state_i.clone(); let r = row_i.clone(); move |ev| {
                                             let text = event_target_value(&ev);

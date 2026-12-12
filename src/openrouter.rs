@@ -383,7 +383,6 @@ pub fn summary_prompt(round: &RoundData) -> String {
                 }
             }
             if !cells.is_empty() {
-                let _ = writeln!(prompt, "Argument: {}", row.title.trim());
                 prompt.push_str(&cells);
                 prompt.push('\n');
             }
@@ -448,7 +447,6 @@ mod tests {
         let prompt = summary_prompt(&round);
         assert!(prompt.contains("Resolved: The United States should ban single-use plastics."));
         assert!(prompt.contains("Pro sheet"));
-        assert!(prompt.contains("C1: Oceans"));
         assert!(prompt.contains("Pro Constructive #1: Plastic → oceans"));
         // Separate attacks in one cell stay separate lines, numbered.
         assert!(prompt.contains("Con Constructive #2: Turn: cleanup crews do not stop leaks"));
@@ -457,7 +455,7 @@ mod tests {
         assert!(prompt.contains("Winner: Pro"));
         assert!(prompt.contains("Notes: Con conceded only 9% is recycled"));
         assert!(!prompt.contains("Crossfire notes"));
-        // Sparse flow: empty default round yields no Argument lines.
-        assert!(!summary_prompt(&RoundData::default()).contains("Argument:"));
+        // Sparse flow: empty default round yields no argument lines.
+        assert!(!summary_prompt(&RoundData::default()).contains("Pro Constructive #"));
     }
 }
