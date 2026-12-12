@@ -202,8 +202,8 @@ button, input, textarea { font: inherit; color: inherit; }
   border-radius: 14px; padding: 9px 10px; font-weight: 800; font-size: .82rem; line-height: 1.3;
   background: var(--lav); display: flex; flex-direction: column; gap: 1px; position: relative;
 }
-.sheet-pro .fh { background: #d9edfb; }
-.sheet-con .fh { background: #dff7ea; }
+.fh-pro { background: #d9edfb; }
+.fh-con { background: #fde2cf; }
 .fh-sub { font-size: .7rem; color: var(--muted); font-weight: 700; }
 .fh-now { outline: 3px solid var(--blue-deep); outline-offset: 1px; transform: translateY(-2px); }
 /* Interactive sheet only: headers double as the round's step navigation,
@@ -279,7 +279,7 @@ button.fh-click { border: 2px solid transparent; cursor: pointer; text-align: le
    background, text luminance untouched (#3f4f66 on #dfe8f1 is ~6.7:1).
    Compound selectors + placement after `.cell`/`.cell-*` are load-bearing:
    a lone `.cell-dim { background }` loses to the later, equal-specificity
-   `.cell { background: #fffdf9 }`, and `.sheet-pro .fh` beats a lone
+   `.cell { background: #fffdf9 }`, and `.fh-pro`/`.fh-con` beat a lone
    `.fh-dim` — either way the dim silently never paints. Mark border
    colours are deliberately left alone so dropped/extended/key still show. */
 .fh.fh-dim, .cell.cell-dim { filter: saturate(.4); }

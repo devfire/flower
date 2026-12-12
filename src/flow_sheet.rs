@@ -4,14 +4,26 @@ use crate::model::{Mark, SPEECH_COLS, Side, SpeakingOrder};
 use crate::shorthand::{InsertCtx, TextTarget};
 use crate::state::{RoundState, RowState, save};
 use leptos::prelude::*;
-fn placeholder_for(sheet: Side, col: usize) -> &'static str {
-    let speech_side = SPEECH_COLS[col].side;
+/// Placeholder by the column's role on this sheet: a speech on its
+/// speaker's own sheet is offense/defense, on the opponent's sheet it
+/// is refutation. `order` distinguishes the 1st Rebuttal (the first
+/// speaker's, seen only on the opponent's sheet) from the 2nd, which
+/// is also frontlined on the speaker's own sheet. Hidden columns
+/// (constructives on the opponent's sheet, 1st rebuttal on its own)
+/// keep their role text; they never render.
+fn placeholder_for(sheet: Side, col: usize, order: SpeakingOrder) -> &'static str {
+    let on_own_sheet = SPEECH_COLS[col].side == sheet;
     match col {
-        0 | 1 => "Claim + why it matters…\ne.g. “Plastic → oceans”",
-        4 | 5 => "➜ Extend: repeat the argument\n+ answer their best reply…",
-        6 | 7 => "⚖️ “Vote for us because…”\ntheir #1 reason + weighing…",
-        _ if speech_side == sheet => "Defend: answer their reply…",
-        _ => "↩️ Their answer to this argument…\n(leave blank = dropped 💤)",
+        2 | 3 if on_own_sheet => "Frontline: answer their rebuttal attacks...",
+        2 | 3 if SPEECH_COLS[col].side == order.first_speaker() => {
+            "Turns, non-uniques, or defense against their contention..."
+        }
+        2 | 3 => "Attack their constructive case...",
+        4 | 5 if on_own_sheet => "Extend contention + answer their rebuttal/summary...",
+        4 | 5 => "Extend turns/defense + weigh against their case...",
+        6 | 7 if on_own_sheet => "Voters: why our impact outweighs...",
+        6 | 7 => "Why their argument fails / doesn't outweigh...",
+        _ => "Contention claim, warrant & impact...",
     }
 }
 // Leptos component props are owned by design; `state` is cloned into
@@ -58,7 +70,7 @@ pub(crate) fn FlowSheet(
                         };
                         match on_speech_click {
                             Some(on_click) => view! {
-                                <button type="button" class="fh fh-click" class:fh-now=is_now class:fh-dim=dim class:fh-hidden=is_hidden style=grid_style
+                                <button type="button" class="fh fh-click" class:fh-pro=move || sc.side == Side::Pro class:fh-con=move || sc.side == Side::Con class:fh-now=is_now class:fh-dim=dim class:fh-hidden=is_hidden style=grid_style
                                     aria-current=move || is_now().then_some("step")
                                     title=format!("Go to {}", sc.full)
                                     on:click=move |_| on_click.run(col)>
@@ -69,7 +81,7 @@ pub(crate) fn FlowSheet(
                                 </button>
                             }.into_any(),
                             None => view! {
-                                <div class="fh" class:fh-now=is_now class:fh-dim=dim class:fh-hidden=is_hidden style=grid_style>
+                                <div class="fh" class:fh-pro=move || sc.side == Side::Pro class:fh-con=move || sc.side == Side::Con class:fh-now=is_now class:fh-dim=dim class:fh-hidden=is_hidden style=grid_style>
                                     {move || is_now().then(|| view! { <span class="fh-badge">"✏️ you are here"</span> })}
                                     <span class="fh-name">{sc.full}</span>
                                     <span class="fh-sub">{format!("{} min", sc.minutes)}</span>
@@ -178,7 +190,6 @@ fn FlowRow(
                     && current_col
                         .is_some_and(|signal| matches!(signal.get(), Some(cur) if cur != col))
             };
-            let placeholder = placeholder_for(side, col);
             let title_signal = row.title;
             let cell_target = TextTarget::FlowCell { side, row_id, col };
             let cell_id = insert_ctx.map(|_| cell_target.id());
@@ -188,7 +199,7 @@ fn FlowRow(
                     class:cell-extended=move || cell.mark.get() == Mark::Extended
                     class:cell-key=move || cell.mark.get() == Mark::Key>
                     {move || has_arrow().then(|| view! { <span class="cell-arrow" aria-hidden="true">"➜"</span> })}
-                    <textarea rows="3" id=cell_id placeholder=placeholder aria-label=move || { let title = title_signal.get(); let title = title.trim(); if title.is_empty() { format!("{}, {} argument {}", SPEECH_COLS[col].full, side.label(), row_index) } else { format!("{}, {} argument {}: {}", SPEECH_COLS[col].full, side.label(), row_index, title) } }
+                    <textarea rows="3" id=cell_id placeholder=move || placeholder_for(side, col, speaking_order.get()) aria-label=move || { let title = title_signal.get(); let title = title.trim(); if title.is_empty() { format!("{}, {} argument {}", SPEECH_COLS[col].full, side.label(), row_index) } else { format!("{}, {} argument {}: {}", SPEECH_COLS[col].full, side.label(), row_index, title) } }
                         prop:value=move || cell.text.get()
                         on:input={let s = state.clone(); move |ev| { cell.text.set(event_target_value(&ev)); save(&s); }}
                         on:focus=move |_| if let Some(ctx) = insert_ctx { ctx.focus(cell_target) }></textarea>
@@ -213,5 +224,121 @@ fn FlowRow(
                 </div>
             }
         }).collect_view()}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::placeholder_for;
+    use crate::model::{Side, SpeakingOrder};
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn placeholder_follows_role_on_sheet() {
+        let cases = [
+            (
+                Side::Pro,
+                0,
+                SpeakingOrder::ProFirst,
+                "Contention claim, warrant & impact...",
+            ),
+            (
+                Side::Con,
+                1,
+                SpeakingOrder::ConFirst,
+                "Contention claim, warrant & impact...",
+            ),
+            (
+                Side::Con,
+                2,
+                SpeakingOrder::ProFirst,
+                "Turns, non-uniques, or defense against their contention...",
+            ),
+            (
+                Side::Pro,
+                3,
+                SpeakingOrder::ConFirst,
+                "Turns, non-uniques, or defense against their contention...",
+            ),
+            (
+                Side::Pro,
+                3,
+                SpeakingOrder::ProFirst,
+                "Attack their constructive case...",
+            ),
+            (
+                Side::Con,
+                2,
+                SpeakingOrder::ConFirst,
+                "Attack their constructive case...",
+            ),
+            (
+                Side::Con,
+                3,
+                SpeakingOrder::ProFirst,
+                "Frontline: answer their rebuttal attacks...",
+            ),
+            (
+                Side::Pro,
+                2,
+                SpeakingOrder::ConFirst,
+                "Frontline: answer their rebuttal attacks...",
+            ),
+            (
+                Side::Pro,
+                4,
+                SpeakingOrder::ProFirst,
+                "Extend contention + answer their rebuttal/summary...",
+            ),
+            (
+                Side::Con,
+                4,
+                SpeakingOrder::ProFirst,
+                "Extend turns/defense + weigh against their case...",
+            ),
+            (
+                Side::Con,
+                5,
+                SpeakingOrder::ConFirst,
+                "Extend contention + answer their rebuttal/summary...",
+            ),
+            (
+                Side::Pro,
+                5,
+                SpeakingOrder::ConFirst,
+                "Extend turns/defense + weigh against their case...",
+            ),
+            (
+                Side::Pro,
+                6,
+                SpeakingOrder::ProFirst,
+                "Voters: why our impact outweighs...",
+            ),
+            (
+                Side::Con,
+                6,
+                SpeakingOrder::ProFirst,
+                "Why their argument fails / doesn't outweigh...",
+            ),
+            (
+                Side::Con,
+                7,
+                SpeakingOrder::ConFirst,
+                "Voters: why our impact outweighs...",
+            ),
+            (
+                Side::Pro,
+                7,
+                SpeakingOrder::ConFirst,
+                "Why their argument fails / doesn't outweigh...",
+            ),
+        ];
+        for (sheet, col, order, expected) in cases {
+            assert_eq!(
+                placeholder_for(sheet, col, order),
+                expected,
+                "{sheet:?} col {col} {order:?}"
+            );
+        }
     }
 }
