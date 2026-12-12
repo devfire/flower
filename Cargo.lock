@@ -346,6 +346,7 @@ name = "flower"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
+ "futures-util",
  "gloo-timers",
  "js-sys",
  "leptos",

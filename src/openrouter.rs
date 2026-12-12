@@ -20,15 +20,9 @@ use crate::model::{RoundData, SPEECH_COLS};
 const AUTH_URL: &str = "https://openrouter.ai/auth";
 const KEYS_URL: &str = "https://openrouter.ai/api/v1/auth/keys";
 const CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
-/// Summary model on the judge's own `OpenRouter` account: their
-/// credits pay per summary, so a connected account is required.
-const SUMMARY_MODEL: &str = "openai/gpt-6.2-sol";
-/// AI summary prompts, externalized to `prompts/` for easy editing;
-/// bundled at compile time (same pattern as `topics.json`). Edit those
-/// files — not Rust — to change the wording. `{round}` in the user
-/// prompt is replaced with the flow text from `summary_prompt`.
-const SUMMARY_SYSTEM_PROMPT: &str = include_str!("../prompts/summary_system.md");
-const SUMMARY_USER_PROMPT: &str = include_str!("../prompts/summary_user.md");
+
+mod feedback;
+pub use feedback::summarize;
 
 const KEY_STORAGE: &str = "flower-openrouter-key";
 const VERIFIER_STORAGE: &str = "flower-openrouter-verifier";
@@ -262,21 +256,6 @@ struct KeyReply {
     key: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct ChatReply {
-    choices: Vec<Choice>,
-}
-
-#[derive(Deserialize)]
-struct Choice {
-    message: Message,
-}
-
-#[derive(Deserialize)]
-struct Message {
-    content: Option<String>,
-}
-
 async fn post_json(
     url: &str,
     key: Option<&ApiKey>,
@@ -417,42 +396,6 @@ pub fn summary_prompt(round: &RoundData) -> String {
     prompt
 }
 
-/// The user prompt from `prompts/summary_user.md` with `{round}`
-/// replaced by the flow text. Extracted so tests can prove the
-/// placeholder survives edits to the prompt file.
-fn summary_user_prompt(round: &RoundData) -> String {
-    SUMMARY_USER_PROMPT
-        .trim()
-        .replace("{round}", &summary_prompt(round))
-}
-
-/// Ask the connected account's `OpenRouter` for a plain-language summary
-/// of the round: what was argued, what clashed, what was dropped or
-/// extended, and how the weighing went.
-///
-/// # Errors
-/// A plain-language reason (bad key, no credits/models, network).
-pub async fn summarize(key: &ApiKey, round: &RoundData) -> Result<String, String> {
-    let body = serde_json::json!({
-        "model": SUMMARY_MODEL,
-        "messages": [
-            {"role": "system", "content": SUMMARY_SYSTEM_PROMPT.trim()},
-            {"role": "user", "content": summary_user_prompt(round)},
-        ],
-    });
-    let text = post_json(CHAT_URL, Some(key), &body).await?;
-    let reply: ChatReply = serde_json::from_str(&text)
-        .map_err(|_| "OpenRouter sent an unreadable reply — try again.".to_owned())?;
-    reply
-        .choices
-        .into_iter()
-        .next()
-        .and_then(|choice| choice.message.content)
-        .map(|content| content.trim().to_owned())
-        .filter(|content| !content.is_empty())
-        .ok_or_else(|| "OpenRouter returned an empty summary — try again.".to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -516,14 +459,5 @@ mod tests {
         assert!(!prompt.contains("Crossfire notes"));
         // Sparse flow: empty default round yields no Argument lines.
         assert!(!summary_prompt(&RoundData::default()).contains("Argument:"));
-    }
-
-    #[test]
-    fn external_prompts_render_with_round_flow() {
-        assert!(!SUMMARY_SYSTEM_PROMPT.trim().is_empty());
-        let rendered = summary_user_prompt(&RoundData::sample());
-        assert!(rendered.contains("What each side argued"));
-        assert!(rendered.contains("Pro sheet"));
-        assert!(!rendered.contains("{round}"));
     }
 }

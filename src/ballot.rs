@@ -93,10 +93,9 @@ fn ai_summary_button(
                     ai_busy.set(true);
                     ai_error.set(None);
                     spawn_local(async move {
-                        match openrouter::summarize(&key, &round).await {
-                            Ok(text) => ai_summary.set(Some(text)),
-                            Err(e) => ai_error.set(Some(e)),
-                        }
+                        let summary = openrouter::summarize(&key, &round).await;
+                        ai_summary.set(summary.text);
+                        ai_error.set(summary.error);
                         ai_busy.set(false);
                     });
                 }>
@@ -115,9 +114,9 @@ fn ai_summary_output(
     view! {
         <div class="ai-summary no-print">
             {move || if openrouter_key.get().is_none() {
-                view! { <span class="ai-hint" id="ai-summary-note">"Connect to OpenRouter (top of page) first — it uses your own account."</span> }.into_any()
+                view! { <span class="ai-hint" id="ai-summary-note">"Connect to OpenRouter at the top of the page. Each summary uses two requests on your account, one per team."</span> }.into_any()
             } else {
-                view! { <span class="ai-hint" id="ai-summary-note">"Sends this flow to OpenRouter — nothing is sent until you tap."</span> }.into_any()
+                view! { <span class="ai-hint" id="ai-summary-note">"Sends the full flow to OpenRouter twice, once for Pro and once for Con. Both requests can use credits."</span> }.into_any()
             }}
             {move || ai_error.get().map(|e| view! { <p class="ai-error" role="alert">{format!("⚠️ {e}")}</p> })}
             {move || ai_summary.get().map(|text| {
