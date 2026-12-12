@@ -440,7 +440,6 @@ pub const SHORTHAND: [(&str, &str); 16] = [
     ("💤", "dropped"),
     ("➜", "extend ➜"),
 ];
-
 #[cfg(test)]
 mod tests {
     use super::*;
