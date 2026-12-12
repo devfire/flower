@@ -194,21 +194,50 @@ impl RoundData {
             con_team: "Con — Leo & Priya".to_owned(),
             ..Self::default()
         };
+        // Every cell of every row is filled, so the example shows a
+        // complete flow (claims, answers, extensions, weighing) rather
+        // than a mid-round snapshot. Con C2 stays the dropped argument
+        // (💤 on its origin): its opponent cells record the absence.
         let mut pro1 = RowData::new(10, "C1: Oceans 🌊");
         "Plastic → oceans, harms sea life".clone_into(&mut pro1.cells[0].text);
+        "Con takeout: “cleanup crews handle it”".clone_into(&mut pro1.cells[1].text);
+        "Pro defend: cleanup ≠ stopping leaks at source".clone_into(&mut pro1.cells[2].text);
         "“Recycling fixes it” — only 9% recycled".clone_into(&mut pro1.cells[3].text);
         pro1.cells[3].mark = Mark::Extended;
         "➜ Extend: harm is permanent".clone_into(&mut pro1.cells[4].text);
         pro1.cells[4].mark = Mark::Extended;
+        "Con sum: recycling + cleanup still answer C1".clone_into(&mut pro1.cells[5].text);
+        "⚖️ FF: ocean harm is permanent — vote Pro on C1".clone_into(&mut pro1.cells[6].text);
+        "⚖️ Con FF: costs outweigh a speculative ocean impact".clone_into(&mut pro1.cells[7].text);
         let mut pro2 = RowData::new(11, "C2: Health 🧸");
         "Microplastics → drinking water".clone_into(&mut pro2.cells[0].text);
         pro2.cells[0].mark = Mark::Key;
+        "Con takeout: tap levels too low to matter".clone_into(&mut pro2.cells[1].text);
+        "Pro defend: daily dose adds up, no safe level".clone_into(&mut pro2.cells[2].text);
+        "Con reb: filters strip microplastics from water".clone_into(&mut pro2.cells[3].text);
+        "➜ Extend: filters don't stop exposure at the source".clone_into(&mut pro2.cells[4].text);
+        "Con sum: filtration is cheap, a ban isn't".clone_into(&mut pro2.cells[5].text);
+        "⚖️ FF: health harm is widespread + permanent".clone_into(&mut pro2.cells[6].text);
+        "⚖️ Con FF: health risk is speculative, costs are real".clone_into(&mut pro2.cells[7].text);
         let mut con1 = RowData::new(12, "C1: Economy 💰");
+        "Pro takeout: shops adapt, paper scales cheap".clone_into(&mut con1.cells[0].text);
         "Ban → costs ↑ for small shops".clone_into(&mut con1.cells[1].text);
         "Shops adapt — paper is cheap now".clone_into(&mut con1.cells[2].text);
+        "Con defend: paper still costs ↑ for small cafés".clone_into(&mut con1.cells[3].text);
+        "↩️ Pro sum: shops already switched, costs ↓".clone_into(&mut con1.cells[4].text);
+        "➜ Extend: small shops can't absorb the cost ↑".clone_into(&mut con1.cells[5].text);
+        "⚖️ Pro FF: adaptation answers C1 economy".clone_into(&mut con1.cells[6].text);
+        "⚖️ FF: economy harm is immediate — vote Con on C1".clone_into(&mut con1.cells[7].text);
         let mut con2 = RowData::new(13, "C2: Alternatives 🌱");
+        "Pro constructive: no answer to alternatives".clone_into(&mut con2.cells[0].text);
         "Compostables replace plastic".clone_into(&mut con2.cells[1].text);
         con2.cells[1].mark = Mark::Dropped;
+        "Pro rebuttal: 💤 no answer — dropped".clone_into(&mut con2.cells[2].text);
+        "Con defend: compostables work now — unanswered".clone_into(&mut con2.cells[3].text);
+        "Pro summary: still no answer".clone_into(&mut con2.cells[4].text);
+        "➜ Extend: alternatives are ready today".clone_into(&mut con2.cells[5].text);
+        "Pro FF: no weighing against C2".clone_into(&mut con2.cells[6].text);
+        "⚖️ FF: unanswered alternatives — vote Con on C2".clone_into(&mut con2.cells[7].text);
         r.pro_rows = vec![pro1, pro2];
         r.con_rows = vec![con1, con2];
         r.next_id = 20;
@@ -243,6 +272,20 @@ mod tests {
     fn default_round_is_empty_and_sample_is_not() {
         assert!(RoundData::default().is_empty());
         assert!(!RoundData::sample().is_empty());
+    }
+
+    #[test]
+    fn sample_fills_every_cell() {
+        let round = RoundData::sample();
+        for row in round.pro_rows.iter().chain(&round.con_rows) {
+            for cell in &row.cells {
+                assert!(
+                    !cell.text.trim().is_empty(),
+                    "blank cell in {:?}",
+                    row.title
+                );
+            }
+        }
     }
 
     #[test]
