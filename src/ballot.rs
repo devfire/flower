@@ -7,8 +7,11 @@ use crate::shorthand::{InsertCtx, TextTarget};
 use crate::state::{RoundState, copy_text, print_page, save};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+/// Clipboard text for the decision-summary button: raw plain text,
+/// never Markdown — markup typed into the topic/ballot fields
+/// (e.g. `**bold**`, `# heading`) is stripped before copying.
 pub(crate) fn decision_text(state: &RoundState) -> String {
-    state.snapshot().decision_text()
+    plain_text(&state.snapshot().decision_text())
 }
 
 fn dropped_hint(d: &DroppedArgument) -> String {
@@ -199,5 +202,29 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
                 </div>
                 {ai_summary_output(state.clone(), openrouter_key, copy_feedback, ai_summary, ai_error)}
             </section>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::RoundData;
+
+    #[test]
+    fn copied_decision_text_is_plain_not_markdown() {
+        let data = RoundData {
+            topic: "**Bold** topic".to_owned(),
+            rfd: "**Verdict**\n\n# Reason\n\nPro dropped **hard** on `- warming`".to_owned(),
+            ..RoundData::default()
+        };
+        let state = RoundState::from_data(data);
+        let text = decision_text(&state);
+        assert!(!text.contains("**"), "{text}");
+        assert!(!text.contains('#'), "{text}");
+        assert!(!text.contains('`'), "{text}");
+        assert!(text.contains("Bold topic"), "{text}");
+        assert!(text.contains("Reason"), "{text}");
+        assert!(text.contains("Pro dropped hard on - warming"), "{text}");
+        assert!(text.contains("Winner:"), "{text}");
     }
 }
