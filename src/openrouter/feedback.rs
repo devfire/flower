@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{ApiKey, CHAT_URL, post_json, summary_prompt};
 use crate::model::{RoundData, Side};
 
-const SUMMARY_MODEL: &str = "openai/gpt-6.2-sol";
+const SUMMARY_MODEL: &str = "openai/gpt-6-luna";
 
 #[derive(Deserialize)]
 struct ChatReply {
