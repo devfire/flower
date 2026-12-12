@@ -4,8 +4,59 @@
 
 use crate::model::{Mark, Side, SpeakingOrder};
 use crate::state::{ItemState, RoundState, RowState, save};
+use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast as _;
+/// Shared reactive layout/highlighting queries for a column in either
+/// the header row (`grid_row = 1`) or an argument row (`grid_row = row_index + 1`).
+#[derive(Clone, Copy)]
+pub(crate) struct ColLayout {
+    pub(crate) side: Side,
+    pub(crate) col: usize,
+    pub(crate) grid_row: usize,
+    pub(crate) speaking_order: Signal<SpeakingOrder>,
+    pub(crate) current_col: Option<Signal<Option<usize>>>,
+    pub(crate) focus_mode: RwSignal<bool>,
+}
+
+impl ColLayout {
+    pub(crate) fn grid_style(self) -> String {
+        format!(
+            "grid-column: {}; grid-row: {};",
+            self.speaking_order
+                .get()
+                .sheet_grid_column(self.side, self.col),
+            self.grid_row,
+        )
+    }
+
+    pub(crate) fn has_arrow(self) -> bool {
+        self.speaking_order
+            .get()
+            .sheet_position(self.side, self.col)
+            .is_some_and(|pos| pos > 0)
+    }
+
+    pub(crate) fn is_hidden(self) -> bool {
+        self.speaking_order
+            .get()
+            .sheet_position(self.side, self.col)
+            .is_none()
+    }
+
+    pub(crate) fn is_now(self) -> bool {
+        self.current_col
+            .is_some_and(|signal| signal.get() == Some(self.col))
+    }
+
+    pub(crate) fn is_dim(self) -> bool {
+        self.focus_mode.get()
+            && self
+                .current_col
+                .is_some_and(|signal| matches!(signal.get(), Some(cur) if cur != self.col))
+    }
+}
+
 /// Previous column shown on this sheet, in speaking order.
 pub(crate) fn prev_visible_col(order: SpeakingOrder, sheet: Side, col: usize) -> Option<usize> {
     let visible = order.sheet_columns(sheet);
@@ -51,13 +102,34 @@ pub(crate) fn reply_target_id(
 
 /// Clear reply links pointing at a removed sub-point (live state has not
 /// been through normalisation yet, which would also drop them).
-pub(crate) fn clear_replies_to(row: &RowState, removed_id: u64) {
+fn clear_replies_to(row: &RowState, removed_id: u64) {
     for cell in &row.cells {
         for item in cell.items.get_untracked() {
             if item.reply_to_id.get_untracked() == Some(removed_id) {
                 item.reply_to_id.set(None);
             }
         }
+    }
+}
+
+/// Remove a sub-point from its cell, unlink any replies pointing at it,
+/// persist, and move focus to the neighbouring sub-point.
+pub(crate) fn remove_item(
+    state: &RoundState,
+    row: &RowState,
+    side: Side,
+    col: usize,
+    item_id: u64,
+) {
+    let Some(cell) = row.cells.get(col) else {
+        return;
+    };
+    let was_index = cell.index_of(item_id).unwrap_or(0);
+    if let Some(focus_id) = cell.remove(item_id) {
+        clear_replies_to(row, item_id);
+        save(state);
+        let dom_id = flow_cell_id(side, row.id, col, focus_id);
+        focus_item(&dom_id, was_index > 0);
     }
 }
 
@@ -86,16 +158,13 @@ fn focus_item_attempt(dom_id: &str, to_end: bool, attempt: u32) {
         })
         .is_some();
     // attempt 0: now, 1: next tick, 2: after a paint. Bounded: three tries.
-    if !found && attempt < 2 {
+    if !found && attempt < 2 && web_sys::window().is_some() {
         let owned = dom_id.to_owned();
         let delay = if attempt == 0 { 0 } else { 50 };
-        if let Some(window) = web_sys::window() {
-            let callback = wasm_bindgen::closure::Closure::once_into_js(move || {
-                focus_item_attempt(&owned, to_end, attempt + 1);
-            });
-            let handler = callback.unchecked_into::<js_sys::Function>();
-            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&handler, delay);
-        }
+        Timeout::new(delay, move || {
+            focus_item_attempt(&owned, to_end, attempt + 1);
+        })
+        .forget();
     }
 }
 

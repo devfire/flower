@@ -318,21 +318,7 @@ pub fn App() -> impl IntoView {
     // Shared Reset restarts the current speech's full time. Prep needs
     // no return step: the speech timer never left the screen.
     let reset_speech = move |_: web_sys::MouseEvent| {
-        stop_timer();
-        let full = (guide.get_untracked()[step.get_untracked()].minutes * 60).cast_signed();
-        timer_bank.update(|b| {
-            b.start_speech(full);
-        });
-        timer_secs.set(full);
-        let current = guide.get_untracked()[step.get_untracked()];
-        timer_label.set(current.title.to_string());
-        if let Some(side) = sheet_for(&current)
-            && !tab.get_untracked().is_both()
-        {
-            tab.set(SheetView::from_side(side));
-        }
-        timer_announcement.set(String::new());
-        persist_progress.run(());
+        set_step.run(step.get_untracked());
     };
 
     let st_flow = state.clone();

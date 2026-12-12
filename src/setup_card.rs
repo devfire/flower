@@ -137,30 +137,28 @@ where
                         </div>
                         <div class="prep-row">
                             <span class="prep-title">"Prep left " <span class="prep-sub">"(3m/team)"</span></span>
-                            <div class="prep-group">
-                                <button class="btn btn-chip btn-pro prep-main" class:chip-on=move || prep_running.get() == Some(Side::Pro)
-                                    aria-pressed=move || if prep_running.get() == Some(Side::Pro) { "true" } else { "false" }
-                                    on:click=move |_| toggle_prep(Side::Pro)>
-                                    {move || {
-                                        let action = if prep_running.get() == Some(Side::Pro) { "❚❚" } else { "▶" };
-                                        format!("Pro · {} · {action}", fmt_time(timer_bank.get().prep_secs(Side::Pro)))
-                                    }}
-                                </button>
-                                <button class="btn btn-chip prep-reset" title="Reset only Pro prep back to 3:00" aria-label="Reset only Pro prep back to 3:00"
-                                    on:click=move |_| reset_prep.run(Side::Pro)>"↺"</button>
-                            </div>
-                            <div class="prep-group">
-                                <button class="btn btn-chip btn-con prep-main" class:chip-on=move || prep_running.get() == Some(Side::Con)
-                                    aria-pressed=move || if prep_running.get() == Some(Side::Con) { "true" } else { "false" }
-                                    on:click=move |_| toggle_prep(Side::Con)>
-                                    {move || {
-                                        let action = if prep_running.get() == Some(Side::Con) { "❚❚" } else { "▶" };
-                                        format!("Con · {} · {action}", fmt_time(timer_bank.get().prep_secs(Side::Con)))
-                                    }}
-                                </button>
-                                <button class="btn btn-chip prep-reset" title="Reset only Con prep back to 3:00" aria-label="Reset only Con prep back to 3:00"
-                                    on:click=move |_| reset_prep.run(Side::Con)>"↺"</button>
-                            </div>
+                            {[Side::Pro, Side::Con].into_iter().map(|side| {
+                                let label = side.label();
+                                let main_class = match side {
+                                    Side::Pro => "btn btn-chip btn-pro prep-main",
+                                    Side::Con => "btn btn-chip btn-con prep-main",
+                                };
+                                let reset_label = format!("Reset only {label} prep back to 3:00");
+                                view! {
+                                    <div class="prep-group">
+                                        <button class=main_class class:chip-on=move || prep_running.get() == Some(side)
+                                            aria-pressed=move || if prep_running.get() == Some(side) { "true" } else { "false" }
+                                            on:click=move |_| toggle_prep(side)>
+                                            {move || {
+                                                let action = if prep_running.get() == Some(side) { "❚❚" } else { "▶" };
+                                                format!("{label} · {} · {action}", fmt_time(timer_bank.get().prep_secs(side)))
+                                            }}
+                                        </button>
+                                        <button class="btn btn-chip prep-reset" title=reset_label.clone() aria-label=reset_label
+                                            on:click=move |_| reset_prep.run(side)>"↺"</button>
+                                    </div>
+                                }
+                            }).collect_view()}
                         </div>
                         <div class="step-nav">
                             <button class="btn btn-soft" disabled={move || step.get() == 0}

@@ -2,7 +2,7 @@
 
 use crate::argument::{ItemTag, detect_tag, parse_at_reply, split_at_byte};
 use crate::flow_helpers::{
-    clear_replies_to, flow_cell_id, focus_item, item_number, next_visible_col,
+    ColLayout, flow_cell_id, focus_item, item_number, next_visible_col, remove_item,
     reply_in_next_column, reply_target_id, selection_units, toggle_item_mark, utf16_to_byte,
 };
 use crate::model::{Mark, SPEECH_COLS, Side, SpeakingOrder};
@@ -61,30 +61,29 @@ pub(crate) fn FlowSheet(
                         // never remounts the textareas below them. Columns
                         // filtered out for this sheet stay mounted but
                         // hidden (see sheet_columns).
-                        let grid_style = move || format!("grid-column: {}; grid-row: 1;", speaking_order.get().sheet_grid_column(side, col));
-                        let has_arrow = move || speaking_order.get().sheet_position(side, col).is_some_and(|pos| pos > 0);
-                        let is_hidden = move || speaking_order.get().sheet_position(side, col).is_none();
-                        let is_now = move || current_col.is_some_and(|signal| signal.get() == Some(col));
-                        let dim = move || {
-                            focus_mode.get()
-                                && current_col
-                                    .is_some_and(|signal| matches!(signal.get(), Some(cur) if cur != col))
+                        let layout = ColLayout {
+                            side,
+                            col,
+                            grid_row: 1,
+                            speaking_order,
+                            current_col,
+                            focus_mode,
                         };
                         match on_speech_click {
                             Some(on_click) => view! {
-                                <button type="button" class="fh fh-click" class:fh-pro=move || sc.side == Side::Pro class:fh-con=move || sc.side == Side::Con class:fh-now=is_now class:fh-dim=dim class:fh-hidden=is_hidden style=grid_style
-                                    aria-current=move || is_now().then_some("step")
+                                <button type="button" class="fh fh-click" class:fh-pro=move || sc.side == Side::Pro class:fh-con=move || sc.side == Side::Con class:fh-now=move || layout.is_now() class:fh-dim=move || layout.is_dim() class:fh-hidden=move || layout.is_hidden() style=move || layout.grid_style()
+                                    aria-current=move || layout.is_now().then_some("step")
                                     title=format!("Go to {}", sc.full)
                                     on:click=move |_| on_click.run(col)>
-                                    {move || has_arrow().then(|| view! { <span class="fh-arrow" aria-hidden="true">"➜"</span> })}
-                                    {move || is_now().then(|| view! { <span class="fh-badge">"✏️ you are here"</span> })}
+                                    {move || layout.has_arrow().then(|| view! { <span class="fh-arrow" aria-hidden="true">"➜"</span> })}
+                                    {move || layout.is_now().then(|| view! { <span class="fh-badge">"✏️ you are here"</span> })}
                                     <span class="fh-name">{sc.full}</span>
                                     <span class="fh-sub">{format!("{} min", sc.minutes)}</span>
                                 </button>
                             }.into_any(),
                             None => view! {
-                                <div class="fh" class:fh-pro=move || sc.side == Side::Pro class:fh-con=move || sc.side == Side::Con class:fh-now=is_now class:fh-dim=dim class:fh-hidden=is_hidden style=grid_style>
-                                    {move || is_now().then(|| view! { <span class="fh-badge">"✏️ you are here"</span> })}
+                                <div class="fh" class:fh-pro=move || sc.side == Side::Pro class:fh-con=move || sc.side == Side::Con class:fh-now=move || layout.is_now() class:fh-dim=move || layout.is_dim() class:fh-hidden=move || layout.is_hidden() style=move || layout.grid_style()>
+                                    {move || layout.is_now().then(|| view! { <span class="fh-badge">"✏️ you are here"</span> })}
                                     <span class="fh-name">{sc.full}</span>
                                     <span class="fh-sub">{format!("{} min", sc.minutes)}</span>
                                 </div>
@@ -185,18 +184,17 @@ fn FlowRow(
         {let r = row.clone(); (0..SPEECH_COLS.len()).map(|col| {
             let cell = r.cells[col];
             let row = r.clone();
-            let grid_style = move || format!("grid-column: {}; grid-row: {};", speaking_order.get().sheet_grid_column(side, col), row_index + 1);
-            let has_arrow = move || speaking_order.get().sheet_position(side, col).is_some_and(|pos| pos > 0);
-            let is_hidden = move || speaking_order.get().sheet_position(side, col).is_none();
-            let is_now = move || current_col.is_some_and(|signal| signal.get() == Some(col));
-            let dim = move || {
-                focus_mode.get()
-                    && current_col
-                        .is_some_and(|signal| matches!(signal.get(), Some(cur) if cur != col))
+            let layout = ColLayout {
+                side,
+                col,
+                grid_row: row_index + 1,
+                speaking_order,
+                current_col,
+                focus_mode,
             };
             let cell_state = state.clone();
             view! {
-                <div class="cell" class:cell-now=is_now class:cell-dim=dim class:cell-hidden=is_hidden style=grid_style
+                <div class="cell" class:cell-now=move || layout.is_now() class:cell-dim=move || layout.is_dim() class:cell-hidden=move || layout.is_hidden() style=move || layout.grid_style()
                     class:cell-dropped=move || cell.has_mark_tracked(Mark::Dropped)
                     class:cell-extended=move || cell.has_mark_tracked(Mark::Extended)
                     class:cell-key=move || cell.has_mark_tracked(Mark::Key)
@@ -204,7 +202,7 @@ fn FlowRow(
                     class:cell-thread=move || propagation.get().get(col).is_some_and(|p| p.thread.on_thread())
                     class:cell-thread-start=move || propagation.get().get(col).is_some_and(|p| p.thread.is_start())
                     class:cell-thread-end=move || propagation.get().get(col).is_some_and(|p| p.thread.is_end())>
-                    {move || has_arrow().then(|| view! { <span class="cell-arrow" aria-hidden="true">"➜"</span> })}
+                    {move || layout.has_arrow().then(|| view! { <span class="cell-arrow" aria-hidden="true">"➜"</span> })}
                     <div class="items">
                     <For each=move || cell.items.get() key=|item| item.id let:item>
                     {
@@ -294,13 +292,7 @@ fn FlowRow(
                                                 let (start, end) = selection_units(&ev);
                                                 if start == 0 && end == 0 && item.text.get_untracked().is_empty() {
                                                     ev.prevent_default();
-                                                    let was_index = cell_i.index_of(item_id).unwrap_or(0);
-                                                    if let Some(focus_id) = cell_i.remove(item_id) {
-                                                        clear_replies_to(&r, item_id);
-                                                        save(&s);
-                                                        let dom_id = flow_cell_id(side, row_id, col, focus_id);
-                                                        focus_item(&dom_id, was_index > 0);
-                                                    }
+                                                    remove_item(&s, &r, side, col, item_id);
                                                 }
                                             }
                                         }}></textarea>
@@ -361,13 +353,7 @@ fn FlowRow(
                                             aria-label=move || format!("Remove sub-point {}", tracked_index() + 1)
                                             title="Remove this sub-point (or Backspace on empty)"
                                             on:click={let s = state_i.clone(); let r = row_i.clone(); move |_| {
-                                                let was_index = cell_i.index_of(item_id).unwrap_or(0);
-                                                if let Some(focus_id) = cell_i.remove(item_id) {
-                                                    clear_replies_to(&r, item_id);
-                                                    save(&s);
-                                                    let dom_id = flow_cell_id(side, row_id, col, focus_id);
-                                                    focus_item(&dom_id, was_index > 0);
-                                                }
+                                                remove_item(&s, &r, side, col, item_id);
                                             }}>"✕"</button>
                                     </div>
                                 </div>
