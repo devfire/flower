@@ -55,6 +55,13 @@ impl RowState {
             }),
         }
     }
+
+    /// Tracked snapshot of this row for derived views (auto-propagated
+    /// cell state): reading it subscribes the caller to every text and
+    /// mark signal on the row, exactly the inputs the derivation uses.
+    pub fn tracked_data(&self) -> RowData {
+        self.to_data(true)
+    }
 }
 
 /// Read `signal` tracked or untracked, per `tracked`.

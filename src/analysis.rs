@@ -31,6 +31,51 @@ pub struct MarkedArgument {
     pub speech: &'static str,
 }
 
+/// Derived (never persisted) visual state for one flow cell, so the
+/// sheet can auto-propagate a judge's marks and blanks across the row
+/// instead of the judge re-marking every speech by hand.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct CellPropagation {
+    /// Owner's Summary / Final Focus speech is over, this cell was
+    /// left blank and unmarked, and the opponent already attacked
+    /// this contention in an earlier speech: a potential drop.
+    pub unanswered: bool,
+    /// Position on the extended path, if this cell is on it.
+    pub thread: ThreadPosition,
+}
+
+/// Where a cell sits on its row's extended path: the visible cells
+/// from the first to the last extended-marked cell, inclusive.
+/// An enum, not three bools, so a start/end flag without a thread
+/// is unrepresentable.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ThreadPosition {
+    #[default]
+    Outside,
+    Start,
+    Middle,
+    End,
+    /// The row's only extended cell: path of one.
+    Single,
+}
+
+impl ThreadPosition {
+    #[must_use]
+    pub fn on_thread(self) -> bool {
+        self != Self::Outside
+    }
+
+    #[must_use]
+    pub fn is_start(self) -> bool {
+        matches!(self, Self::Start | Self::Single)
+    }
+
+    #[must_use]
+    pub fn is_end(self) -> bool {
+        matches!(self, Self::End | Self::Single)
+    }
+}
+
 fn row_display_name(row: &RowData, origin_col: usize) -> String {
     let title = row.title.trim();
     if !title.is_empty() {
@@ -48,6 +93,116 @@ fn row_display_name(row: &RowData, origin_col: usize) -> String {
             || "Unnamed argument".to_owned(),
             |c| c.text.trim().to_owned(),
         )
+}
+
+impl RowData {
+    /// Auto-propagated state per canonical column for this row as
+    /// shown on sheet, at guided walk step `current_step`
+    /// (None in print, where timing is unknown and no drop is
+    /// inferred). Pure: the view feeds it tracked signals and reads
+    /// cells back by column, so flipping the speaking order or the
+    /// step restyles cells without remounting them.
+    ///
+    /// Unanswered: the owner's Summary or Final Focus (its last two
+    /// speeches) is already over, this cell is blank and unmarked,
+    /// the contention exists (title or Constructive text), and an
+    /// opponent cell after the Constructive and before this speech
+    /// has text: the attack this speech had the chance to answer.
+    /// An explicit mark (dropped/extended/key) suppresses it: the
+    /// judge already classified the cell.
+    ///
+    /// Extended thread: visible cells from the first to the last
+    /// extended-marked cell in speaking order, inclusive, so a
+    /// contention carried to Final Focus reads as one live path and
+    /// one whose thread stops at Summary visibly stops there.
+    #[must_use]
+    pub fn cell_propagations(
+        &self,
+        sheet: Side,
+        order: SpeakingOrder,
+        current_step: Option<usize>,
+    ) -> [CellPropagation; SPEECH_COLS.len()] {
+        let mut props = [CellPropagation::default(); SPEECH_COLS.len()];
+        let visible = order.sheet_columns(sheet);
+        let extended_positions: Vec<usize> = visible
+            .iter()
+            .enumerate()
+            .filter(|&(_, &col)| {
+                self.cells
+                    .get(col)
+                    .is_some_and(|cell| cell.mark == Mark::Extended)
+            })
+            .map(|(pos, _)| pos)
+            .collect();
+        if let (Some(&start), Some(&end)) = (extended_positions.first(), extended_positions.last())
+        {
+            for (pos, &col) in visible.iter().enumerate().skip(start).take(end - start + 1) {
+                if let Some(prop) = props.get_mut(col) {
+                    prop.thread = if pos == start && pos == end {
+                        ThreadPosition::Single
+                    } else if pos == start {
+                        ThreadPosition::Start
+                    } else if pos == end {
+                        ThreadPosition::End
+                    } else {
+                        ThreadPosition::Middle
+                    };
+                }
+            }
+        }
+        let Some(step) = current_step else {
+            return props;
+        };
+        let guide = order.guide();
+        let completed: Vec<usize> = guide
+            .iter()
+            .take(step.min(guide.len()))
+            .filter_map(|g| g.flow_col)
+            .collect();
+        let origin_col = SpeakingOrder::origin_col(sheet);
+        let origin_pos = order.position_of(origin_col).unwrap_or(0);
+        let has_origin = !self.title.trim().is_empty()
+            || self
+                .cells
+                .get(origin_col)
+                .is_some_and(|cell| !cell.text.trim().is_empty());
+        // The owner's speeches after Constructive + Rebuttal are its
+        // Summary and Final Focus: the chances to answer an attack
+        // on its own contention.
+        let defending: Vec<usize> = SPEECH_COLS
+            .iter()
+            .enumerate()
+            .filter(|(_, speech)| speech.side == sheet)
+            .map(|(col, _)| col)
+            .skip(2)
+            .collect();
+        for col in defending {
+            let Some(cell) = self.cells.get(col) else {
+                continue;
+            };
+            if !cell.text.trim().is_empty()
+                || cell.mark != Mark::None
+                || !completed.contains(&col)
+                || !has_origin
+            {
+                continue;
+            }
+            let Some(col_pos) = order.position_of(col) else {
+                continue;
+            };
+            let attacked = self.cells.iter().enumerate().any(|(a, other)| {
+                !other.text.trim().is_empty()
+                    && SPEECH_COLS.get(a).is_some_and(|s| s.side != sheet)
+                    && order
+                        .position_of(a)
+                        .is_some_and(|pos| pos > origin_pos && pos < col_pos)
+            });
+            if attacked && let Some(prop) = props.get_mut(col) {
+                prop.unanswered = true;
+            }
+        }
+        props
+    }
 }
 
 impl RoundData {
@@ -203,5 +358,169 @@ impl RoundData {
             }
         }
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_row(title: &str, texts: &[(usize, &str)], marks: &[(usize, Mark)]) -> RowData {
+        let mut row = RowData::new(1, title);
+        for &(col, text) in texts {
+            row.cells[col].text = text.to_owned();
+        }
+        for &(col, mark) in marks {
+            row.cells[col].mark = mark;
+        }
+        row
+    }
+
+    // ProFirst guide steps: 6 = Pro Summary, 7 = Con Summary,
+    // 10 = Con Final Focus. ConFirst swaps each pair in place.
+    const PRO_SUMMARY_STEP: usize = 6;
+    const CON_SUMMARY_STEP: usize = 7;
+    const CON_FINAL_FOCUS_STEP: usize = 10;
+
+    #[test]
+    fn blank_summary_after_opponent_rebuttal_is_unanswered_once_summary_is_over() {
+        // Requested example: Con Rebuttal (3) attacks the Pro
+        // contention, Pro Summary (4) stays blank, and clicking
+        // Con Summary makes the omission visible.
+        let row = make_row(
+            "",
+            &[(0, "Plastic harms oceans"), (3, "Recycling answers it")],
+            &[],
+        );
+        let during =
+            row.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, Some(PRO_SUMMARY_STEP));
+        assert!(
+            !during[4].unanswered,
+            "still speaking: blank is not yet a drop"
+        );
+        let after =
+            row.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, Some(CON_SUMMARY_STEP));
+        assert!(after[4].unanswered);
+        assert!(!after[6].unanswered, "Final Focus has not happened yet");
+        assert!(
+            !after[5].unanswered,
+            "Con Summary is not a Pro defence cell"
+        );
+    }
+
+    #[test]
+    fn unanswered_needs_a_blank_unmarked_cell_an_origin_and_an_attack() {
+        let base = [(0, "Claim"), (3, "Attack")];
+        let filled = make_row("", &[(0, "Claim"), (3, "Attack"), (4, "Extension")], &[]);
+        assert!(
+            !filled.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, Some(CON_SUMMARY_STEP))
+                [4]
+            .unanswered
+        );
+        let marked = make_row("", &base, &[(4, Mark::Dropped)]);
+        assert!(
+            !marked.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, Some(CON_SUMMARY_STEP))
+                [4]
+            .unanswered,
+            "explicit mark already classified it"
+        );
+        let no_attack = make_row("", &[(0, "Claim")], &[]);
+        assert!(
+            !no_attack.cell_propagations(
+                Side::Pro,
+                SpeakingOrder::ProFirst,
+                Some(CON_SUMMARY_STEP)
+            )[4]
+            .unanswered
+        );
+        let no_origin = make_row("", &[(3, "Attack")], &[]);
+        assert!(
+            !no_origin.cell_propagations(
+                Side::Pro,
+                SpeakingOrder::ProFirst,
+                Some(CON_SUMMARY_STEP)
+            )[4]
+            .unanswered
+        );
+        let titled = make_row("C1: Oceans", &[(3, "Attack")], &[]);
+        assert!(
+            titled.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, Some(CON_SUMMARY_STEP))[4]
+                .unanswered,
+            "a titled row is a contention even before its text is flowed"
+        );
+        // No guided step (print sheet): timing unknown, never inferred.
+        let row = make_row("", &base, &[]);
+        assert!(!row.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None)[4].unanswered);
+    }
+
+    #[test]
+    fn unanswered_mirrors_when_con_speaks_first() {
+        // ConFirst guide step 7 is Pro Summary; Con Summary (5) is
+        // over by then, and Pro Rebuttal (2) attacked the Con row.
+        let row = make_row("", &[(1, "Con claim"), (2, "Pro attack")], &[]);
+        let props =
+            row.cell_propagations(Side::Con, SpeakingOrder::ConFirst, Some(CON_SUMMARY_STEP));
+        assert!(props[5].unanswered);
+        assert!(!props[7].unanswered, "Con Final Focus has not happened yet");
+        assert!(!props[4].unanswered, "Pro Summary defends the other sheet");
+    }
+
+    #[test]
+    fn blank_final_focus_after_opponent_summary_is_unanswered() {
+        // Only Con Summary (5) attacked; Pro rebuttal/summary cells
+        // are blank. By Con Final Focus, Pro Final Focus (6) is over.
+        let row = make_row("", &[(0, "Claim"), (5, "Con weighing")], &[]);
+        let props = row.cell_propagations(
+            Side::Pro,
+            SpeakingOrder::ProFirst,
+            Some(CON_FINAL_FOCUS_STEP),
+        );
+        assert!(props[6].unanswered);
+    }
+
+    #[test]
+    fn extended_thread_spans_first_to_last_extended_visible_cell() {
+        // ProFirst/Pro visible order: 0, 3, 4, 5, 6, 7.
+        let row = make_row("", &[], &[(4, Mark::Extended), (6, Mark::Extended)]);
+        let props = row.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None);
+        assert_eq!(props[4].thread, ThreadPosition::Start);
+        assert_eq!(
+            props[5].thread,
+            ThreadPosition::Middle,
+            "the unmarked cell between two extensions is on the path"
+        );
+        assert_eq!(props[6].thread, ThreadPosition::End);
+        assert!(
+            props[0].thread == ThreadPosition::Outside
+                && props[3].thread == ThreadPosition::Outside
+                && props[7].thread == ThreadPosition::Outside
+        );
+    }
+
+    #[test]
+    fn extended_thread_stops_at_summary_when_final_focus_is_not_extended() {
+        let row = make_row("", &[], &[(4, Mark::Extended)]);
+        let props = row.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None);
+        assert_eq!(props[4].thread, ThreadPosition::Single);
+        assert_eq!(
+            props[6].thread,
+            ThreadPosition::Outside,
+            "did not survive to Final Focus"
+        );
+        let none = make_row("", &[], &[]);
+        assert!(
+            none.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None)
+                .iter()
+                .all(|p| p.thread == ThreadPosition::Outside)
+        );
+        // Column 2 (Pro Rebuttal) is hidden on the Pro sheet when Pro
+        // speaks first, so its mark cannot start a thread there.
+        let hidden = make_row("", &[], &[(2, Mark::Extended)]);
+        assert!(
+            hidden
+                .cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None)
+                .iter()
+                .all(|p| p.thread == ThreadPosition::Outside)
+        );
     }
 }

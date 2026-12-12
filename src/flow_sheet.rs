@@ -35,6 +35,7 @@ pub(crate) fn FlowSheet(
     side: Side,
     speaking_order: Signal<SpeakingOrder>,
     current_col: Option<Signal<Option<usize>>>,
+    guide_step: Option<Signal<usize>>,
     focus_mode: RwSignal<bool>,
     insert_ctx: Option<InsertCtx>,
     on_speech_click: Option<Callback<usize>>,
@@ -91,7 +92,7 @@ pub(crate) fn FlowSheet(
                     }).collect_view()}
 
                     {let s = state.clone(); move || rows.get().into_iter().enumerate().map(|(idx, row)| {
-                        view! { <FlowRow state=s.clone() side=side row=row row_index=idx + 1 speaking_order=speaking_order current_col=current_col focus_mode=focus_mode insert_ctx=insert_ctx /> }
+                        view! { <FlowRow state=s.clone() side=side row=row row_index=idx + 1 speaking_order=speaking_order current_col=current_col guide_step=guide_step focus_mode=focus_mode insert_ctx=insert_ctx /> }
                     }).collect_view()}
                 </div>
             </div>
@@ -116,6 +117,7 @@ fn FlowRow(
     row_index: usize,
     speaking_order: Signal<SpeakingOrder>,
     current_col: Option<Signal<Option<usize>>>,
+    guide_step: Option<Signal<usize>>,
     focus_mode: RwSignal<bool>,
     insert_ctx: Option<InsertCtx>,
 ) -> impl IntoView {
@@ -191,19 +193,29 @@ fn FlowRow(
                         .is_some_and(|signal| matches!(signal.get(), Some(cur) if cur != col))
             };
             let title_signal = row.title;
+            let propagation = Signal::derive(move || {
+                let step = guide_step.map(|s| s.get());
+                row.tracked_data()
+                    .cell_propagations(side, speaking_order.get(), step)
+            });
             let cell_target = TextTarget::FlowCell { side, row_id, col };
             let cell_id = insert_ctx.map(|_| cell_target.id());
             view! {
                 <div class="cell" class:cell-now=is_now class:cell-dim=dim class:cell-hidden=is_hidden style=grid_style
                     class:cell-dropped=move || cell.mark.get() == Mark::Dropped
                     class:cell-extended=move || cell.mark.get() == Mark::Extended
-                    class:cell-key=move || cell.mark.get() == Mark::Key>
+                    class:cell-key=move || cell.mark.get() == Mark::Key
+                    class:cell-unanswered=move || propagation.get().get(col).is_some_and(|p| p.unanswered)
+                    class:cell-thread=move || propagation.get().get(col).is_some_and(|p| p.thread.on_thread())
+                    class:cell-thread-start=move || propagation.get().get(col).is_some_and(|p| p.thread.is_start())
+                    class:cell-thread-end=move || propagation.get().get(col).is_some_and(|p| p.thread.is_end())>
                     {move || has_arrow().then(|| view! { <span class="cell-arrow" aria-hidden="true">"➜"</span> })}
                     <textarea rows="3" id=cell_id placeholder=move || placeholder_for(side, col, speaking_order.get()) aria-label=move || { let title = title_signal.get(); let title = title.trim(); if title.is_empty() { format!("{}, {} argument {}", SPEECH_COLS[col].full, side.label(), row_index) } else { format!("{}, {} argument {}: {}", SPEECH_COLS[col].full, side.label(), row_index, title) } }
                         prop:value=move || cell.text.get()
                         on:input={let s = state.clone(); move |ev| { cell.text.set(event_target_value(&ev)); save(&s); }}
                         on:focus=move |_| if let Some(ctx) = insert_ctx { ctx.focus(cell_target) }></textarea>
                     <div class="cell-print" aria-hidden="true">{move || cell.text.get()}</div>
+                    {move || propagation.get().get(col).is_some_and(|p| p.unanswered).then(|| view! { <span class="unanswered-tag no-print">"⚠️ Unanswered?"</span> })}
                     <div class="cell-marks no-print">
                         {[(Mark::Dropped, "💤 dropped"), (Mark::Extended, "➜ extended"), (Mark::Key, "⭐ key")].into_iter().map(|(mark, label)| {
                             view! {

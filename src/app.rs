@@ -352,6 +352,7 @@ pub fn App() -> impl IntoView {
     // changes update only the `cell-now`/`fh-now` class bindings in the
     // already-mounted sheets instead of rebuilding every row/textarea.
     let current_col = Signal::derive(move || guide.get()[step.get()].flow_col);
+    let guide_step = Signal::derive(move || step.get());
     // One shared in-UI confirmation dialog for every destructive
     // action (`PendingConfirm`). The safe action takes focus, like
     // row delete.
@@ -491,10 +492,10 @@ pub fn App() -> impl IntoView {
                 // visibility. Rebuilding on tab/step used to destroy every
                 // textarea (focus, caret, undo history, scroll position).
                 <div class:sheet-hidden=move || tab.get() != Side::Pro>
-                    <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=Some(current_col) focus_mode=focus_mode insert_ctx=Some(insert_ctx) on_speech_click=Some(on_speech_click) />
+                    <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=Some(current_col) guide_step=Some(guide_step) focus_mode=focus_mode insert_ctx=Some(insert_ctx) on_speech_click=Some(on_speech_click) />
                 </div>
                 <div class:sheet-hidden=move || tab.get() != Side::Con>
-                    <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=Some(current_col) focus_mode=focus_mode insert_ctx=Some(insert_ctx) on_speech_click=Some(on_speech_click) />
+                    <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=Some(current_col) guide_step=Some(guide_step) focus_mode=focus_mode insert_ctx=Some(insert_ctx) on_speech_click=Some(on_speech_click) />
                 </div>
 
                 <details class="shorthand no-print">
@@ -519,9 +520,9 @@ pub fn App() -> impl IntoView {
             // Print-only: both sheets, like the two paper pages.
             <section class="card print-only">
                 <h2>"Pro flow"</h2>
-                <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=None focus_mode=focus_mode insert_ctx=None on_speech_click=None />
+                <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=None guide_step=None focus_mode=focus_mode insert_ctx=None on_speech_click=None />
                 <h2 style="margin-top:20px">"Con flow"</h2>
-                <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=None focus_mode=focus_mode insert_ctx=None on_speech_click=None />
+                <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=None guide_step=None focus_mode=focus_mode insert_ctx=None on_speech_click=None />
             </section>
 
             // ---------- Notes ----------
