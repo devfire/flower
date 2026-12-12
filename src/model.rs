@@ -755,6 +755,92 @@ mod tests {
     }
 
     #[test]
+    fn sheet_columns_filter_by_sheet_and_speaking_order() {
+        // The four (order, sheet) combinations, by speech name.
+        let names = |order: SpeakingOrder, sheet: Side| -> Vec<&'static str> {
+            order
+                .sheet_columns(sheet)
+                .iter()
+                .map(|&col| SPEECH_COLS[col].full)
+                .collect()
+        };
+        assert_eq!(
+            names(SpeakingOrder::ProFirst, Side::Pro),
+            [
+                "Pro Constructive",
+                "Con Rebuttal",
+                "Pro Summary",
+                "Con Summary",
+                "Pro Final Focus",
+                "Con Final Focus"
+            ]
+        );
+        assert_eq!(
+            names(SpeakingOrder::ProFirst, Side::Con),
+            [
+                "Con Constructive",
+                "Pro Rebuttal",
+                "Con Rebuttal",
+                "Pro Summary",
+                "Con Summary",
+                "Pro Final Focus",
+                "Con Final Focus"
+            ]
+        );
+        assert_eq!(
+            names(SpeakingOrder::ConFirst, Side::Con),
+            [
+                "Con Constructive",
+                "Pro Rebuttal",
+                "Con Summary",
+                "Pro Summary",
+                "Con Final Focus",
+                "Pro Final Focus"
+            ]
+        );
+        assert_eq!(
+            names(SpeakingOrder::ConFirst, Side::Pro),
+            [
+                "Pro Constructive",
+                "Con Rebuttal",
+                "Pro Rebuttal",
+                "Con Summary",
+                "Pro Summary",
+                "Con Final Focus",
+                "Pro Final Focus"
+            ]
+        );
+        // Grid placement on each sheet is a contiguous run from column 2.
+        for order in [SpeakingOrder::ProFirst, SpeakingOrder::ConFirst] {
+            assert_eq!(
+                order.first_speaker(),
+                order
+                    .column_order()
+                    .map(|c| SPEECH_COLS[c].side)
+                    .first()
+                    .copied()
+                    .unwrap_or(Side::Pro)
+            );
+            for sheet in [Side::Pro, Side::Con] {
+                let cols = order.sheet_columns(sheet);
+                assert!(
+                    (6..=7).contains(&cols.len()),
+                    "{order:?}/{sheet:?}: {cols:?}"
+                );
+                for (pos, &col) in cols.iter().enumerate() {
+                    assert_eq!(order.sheet_position(sheet, col), Some(pos));
+                    assert_eq!(order.sheet_grid_column(sheet, col), pos + 2);
+                }
+                for col in 0..SPEECH_COLS.len() {
+                    if !cols.contains(&col) {
+                        assert_eq!(order.sheet_position(sheet, col), None);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn sheet_for_points_rebuttals_at_opponents_sheet_in_both_orders() {
         // Issue #24: every speech-(re)entry path derives the visible
         // sheet from this one mapping, so rebuttals must land on the

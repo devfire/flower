@@ -187,6 +187,9 @@ button, input, textarea { font: inherit; color: inherit; }
 /* Issue #20: inactive interactive sheet stays mounted (focus/caret/scroll
    survive tab and step changes); only visibility toggles. */
 .sheet-hidden { display: none; }
+/* Columns filtered out for this sheet + speaking order stay mounted
+   (text/caret survive a flip back); only their grid slot disappears. */
+.fh-hidden, .cell-hidden { display: none; }
 .flow-legend { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 14px; font-weight: 700; }
 .legend-chip { background: #f7fbff; border: 2px solid var(--border); border-radius: 999px; padding: 3px 10px; font-size: .8rem; }
 /* Top padding must clear the .fh-badge, which hangs 11px above the active

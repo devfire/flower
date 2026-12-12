@@ -241,6 +241,58 @@ impl SpeakingOrder {
         self.position_of(col).unwrap_or(col) + 2
     }
 
+    /// Side speaking first in this order.
+    #[must_use]
+    pub fn first_speaker(self) -> Side {
+        match self {
+            Self::ProFirst => Side::Pro,
+            Self::ConFirst => Side::Con,
+        }
+    }
+
+    /// Canonical columns shown on `sheet`, in speaking order. A
+    /// Constructive appears only on its speaker's sheet; a Rebuttal
+    /// always appears on the opponent's sheet (it answers that case)
+    /// and, for the second speaker only, also on their own sheet
+    /// (it defends their case); Summary and Final Focus appear on
+    /// both sheets. Hence each sheet shows 6 or 7 of the 8 columns:
+    /// e.g. ProFirst/Pro = 0,3,4,5,6,7 and ConFirst/Con = 1,2,5,4,7,6.
+    #[must_use]
+    pub fn sheet_columns(self, sheet: Side) -> Vec<usize> {
+        let first = self.first_speaker();
+        self.column_order()
+            .into_iter()
+            .filter(|&col| {
+                let Some(speech) = SPEECH_COLS.get(col) else {
+                    return false;
+                };
+                match col {
+                    0 | 1 => speech.side == sheet,
+                    2 | 3 => sheet != speech.side || speech.side != first,
+                    4..=7 => true,
+                    _ => false,
+                }
+            })
+            .collect()
+    }
+
+    /// Position of `col` within `sheet`'s filtered columns, or
+    /// `None` when that speech is not flowed on this sheet.
+    #[must_use]
+    pub fn sheet_position(self, sheet: Side, col: usize) -> Option<usize> {
+        self.sheet_columns(sheet).iter().position(|&c| c == col)
+    }
+
+    /// 1-based CSS grid column presenting `col` on `sheet`: grid
+    /// column 1 is the argument title, so the first shown speech is
+    /// column 2. Hidden columns fall back to `grid_column`; they are
+    /// `display: none`, so their placement never renders.
+    #[must_use]
+    pub fn sheet_grid_column(self, sheet: Side, col: usize) -> usize {
+        self.sheet_position(sheet, col)
+            .map_or_else(|| self.grid_column(col), |pos| pos + 2)
+    }
+
     /// Canonical column where `owner`'s case is first written: that
     /// side's Constructive, whichever speech of the round it is.
     #[must_use]

@@ -35,7 +35,7 @@ pub(crate) fn FlowSheet(
     view! {
         <div class=sheet_class>
             <div class="flow-scroll">
-                <div class="flow-grid" style=format!("grid-template-columns: minmax(8rem, 11rem) repeat({}, minmax(6.5rem, 1fr)) auto;", SPEECH_COLS.len())>
+                <div class="flow-grid" style=move || format!("grid-template-columns: minmax(8rem, 11rem) repeat({}, minmax(6.5rem, 1fr)) auto;", speaking_order.get().sheet_columns(side).len())>
                     <div class="fh fh-corner" style="grid-column: 1; grid-row: 1;">
                         {format!("{} arguments ↓", side.label())}
                         <span class="fh-sub">"one row = one argument"</span>
@@ -44,9 +44,12 @@ pub(crate) fn FlowSheet(
                         let sc = SPEECH_COLS[col];
                         // Canonical render + CSS grid placement (issue #26):
                         // a speaking-order flip only restyles these nodes,
-                        // never remounts the textareas below them.
-                        let grid_style = move || format!("grid-column: {}; grid-row: 1;", speaking_order.get().grid_column(col));
-                        let has_arrow = move || speaking_order.get().position_of(col).unwrap_or(col) > 0;
+                        // never remounts the textareas below them. Columns
+                        // filtered out for this sheet stay mounted but
+                        // hidden (see sheet_columns).
+                        let grid_style = move || format!("grid-column: {}; grid-row: 1;", speaking_order.get().sheet_grid_column(side, col));
+                        let has_arrow = move || speaking_order.get().sheet_position(side, col).is_some_and(|pos| pos > 0);
+                        let is_hidden = move || speaking_order.get().sheet_position(side, col).is_none();
                         let is_now = move || current_col.is_some_and(|signal| signal.get() == Some(col));
                         let dim = move || {
                             focus_mode.get()
@@ -55,7 +58,7 @@ pub(crate) fn FlowSheet(
                         };
                         match on_speech_click {
                             Some(on_click) => view! {
-                                <button type="button" class="fh fh-click" class:fh-now=is_now class:fh-dim=dim style=grid_style
+                                <button type="button" class="fh fh-click" class:fh-now=is_now class:fh-dim=dim class:fh-hidden=is_hidden style=grid_style
                                     aria-current=move || is_now().then_some("step")
                                     title=format!("Go to {}", sc.full)
                                     on:click=move |_| on_click.run(col)>
@@ -66,7 +69,7 @@ pub(crate) fn FlowSheet(
                                 </button>
                             }.into_any(),
                             None => view! {
-                                <div class="fh" class:fh-now=is_now class:fh-dim=dim style=grid_style>
+                                <div class="fh" class:fh-now=is_now class:fh-dim=dim class:fh-hidden=is_hidden style=grid_style>
                                     {move || is_now().then(|| view! { <span class="fh-badge">"✏️ you are here"</span> })}
                                     <span class="fh-name">{sc.full}</span>
                                     <span class="fh-sub">{format!("{} min", sc.minutes)}</span>
@@ -135,7 +138,7 @@ fn FlowRow(
                 on:input={let s = state.clone(); let r = row.clone(); move |ev| { r.title.set(event_target_value(&ev)); save(&s); }} />
             <div class="title-print" aria-hidden="true">{move || row.title.get()}</div>
         </div>
-        <div class="row-del-wrap no-print" style=format!("grid-column: {}; grid-row: {};", SPEECH_COLS.len() + 2, row_index + 1)
+        <div class="row-del-wrap no-print" style=move || format!("grid-column: {}; grid-row: {};", speaking_order.get().sheet_columns(side).len() + 2, row_index + 1)
                 on:keydown=move |ev| {
                     if ev.key() == "Escape" { close_confirm(); }
                 }>
@@ -166,8 +169,9 @@ fn FlowRow(
         {let r = row.clone(); (0..SPEECH_COLS.len()).map(|col| {
             let cell = r.cells[col];
             let row = r.clone();
-            let grid_style = move || format!("grid-column: {}; grid-row: {};", speaking_order.get().grid_column(col), row_index + 1);
-            let has_arrow = move || speaking_order.get().position_of(col).unwrap_or(col) > 0;
+            let grid_style = move || format!("grid-column: {}; grid-row: {};", speaking_order.get().sheet_grid_column(side, col), row_index + 1);
+            let has_arrow = move || speaking_order.get().sheet_position(side, col).is_some_and(|pos| pos > 0);
+            let is_hidden = move || speaking_order.get().sheet_position(side, col).is_none();
             let is_now = move || current_col.is_some_and(|signal| signal.get() == Some(col));
             let dim = move || {
                 focus_mode.get()
@@ -179,7 +183,7 @@ fn FlowRow(
             let cell_target = TextTarget::FlowCell { side, row_id, col };
             let cell_id = insert_ctx.map(|_| cell_target.id());
             view! {
-                <div class="cell" class:cell-now=is_now class:cell-dim=dim style=grid_style
+                <div class="cell" class:cell-now=is_now class:cell-dim=dim class:cell-hidden=is_hidden style=grid_style
                     class:cell-dropped=move || cell.mark.get() == Mark::Dropped
                     class:cell-extended=move || cell.mark.get() == Mark::Extended
                     class:cell-key=move || cell.mark.get() == Mark::Key>

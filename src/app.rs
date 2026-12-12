@@ -456,16 +456,7 @@ pub fn App() -> impl IntoView {
                             on:change=move |ev| { focus_mode.set(event_target_checked(&ev)); persist_progress.run(()); } />
                         <span><b>"Focus mode"</b></span>
                     </label>
-                    <div class="order-toggle" role="group" aria-label="Speaking order">
-                        <button class="order-btn" class:order-on=move || speaking_order.get() == SpeakingOrder::ProFirst
-                            aria-pressed=move || if speaking_order.get() == SpeakingOrder::ProFirst { "true" } else { "false" }
-                            title="Pro speaks first"
-                            on:click=move |_| apply_order.run(SpeakingOrder::ProFirst)>"Pro"</button>
-                        <button class="order-btn" class:order-on=move || speaking_order.get() == SpeakingOrder::ConFirst
-                            aria-pressed=move || if speaking_order.get() == SpeakingOrder::ConFirst { "true" } else { "false" }
-                            title="Con speaks first"
-                            on:click=move |_| apply_order.run(SpeakingOrder::ConFirst)>"Con"</button>
-                    </div>
+
                 </div>
                 <div class="tabs no-print">
                     <button class="tab tab-pro" class:tab-on=move || tab.get() == Side::Pro
@@ -479,6 +470,15 @@ pub fn App() -> impl IntoView {
                         on:click=move |_| { tab.set(Side::Con); persist_progress.run(()); }>
                         "Con sheet" <span class="tab-hint">"their arguments ↓, round →"</span>
                     </button>
+                    <span class="tab-arrow" aria-hidden="true">"⇄"</span>
+                    <div class="order-toggle" role="group" aria-label="Speaking order">
+                        <button class="order-btn" class:order-on=move || speaking_order.get() == SpeakingOrder::ProFirst
+                            aria-pressed=move || if speaking_order.get() == SpeakingOrder::ProFirst { "true" } else { "false" }
+                            on:click=move |_| apply_order.run(SpeakingOrder::ProFirst)>"Pro speaks 1st"</button>
+                        <button class="order-btn" class:order-on=move || speaking_order.get() == SpeakingOrder::ConFirst
+                            aria-pressed=move || if speaking_order.get() == SpeakingOrder::ConFirst { "true" } else { "false" }
+                            on:click=move |_| apply_order.run(SpeakingOrder::ConFirst)>"Con speaks 1st"</button>
+                    </div>
                 </div>
                 <p class="flow-legend no-print">
                     "Read each row left ➜ right: that's one argument's whole story. "
