@@ -344,39 +344,43 @@ fn FlowRow(
                                     }}</div>
                                 </div>
                                 <div class="item-tools no-print">
-                                    {[(Mark::Dropped, "💤", "dropped"), (Mark::Extended, "➜", "extended"), (Mark::Key, "⭐", "key")].into_iter().map(|(mark, icon, word)| {
-                                        view! {
-                                            <button type="button" class="item-tool"
-                                                class:item-tool-on=move || item.mark.get() == mark
-                                                aria-pressed=move || if item.mark.get() == mark { "true" } else { "false" }
-                                                aria-label=move || format!("Mark sub-point {} as {word}", tracked_index() + 1)
-                                                title=format!("{word} (Ctrl+D/E/K)")
-                                                on:click={let s = state_i.clone(); let it = item; move |_| { toggle_item_mark(it, mark); save(&s); }}>{icon}</button>
-                                        }
-                                    }).collect_view()}
-                                    {let r = row_i.clone(); let s = state_i.clone(); move || {
-                                        next_visible_col(speaking_order.get(), side, col)
-                                            .filter(|_| !item.text.get().trim().is_empty())
-                                            .map(|_| view! {
-                                                <button type="button" class="item-tool reply-tool"
-                                                    aria-label=move || format!("Reply to sub-point {} in the next speech", tracked_index() + 1)
-                                                    title="↳ Reply: start the answer in the next speech, linked to this sub-point"
-                                                    on:click={let r = r.clone(); let s = s.clone(); move |_| reply_in_next_column(&s, &r, side, col, item_id, speaking_order.get_untracked())}>"↳"</button>
-                                            })
-                                    }}
-                                    <button type="button" class="item-tool"
-                                        disabled=move || cell_i.items.get().len() <= 1
-                                        aria-label=move || format!("Remove sub-point {}", tracked_index() + 1)
-                                        title="Remove this sub-point (or Backspace on empty)"
-                                        on:click={let s = state_i.clone(); let r = row_i.clone(); move |_| {
-                                            let was_index = cell_i.index_of(item_id).unwrap_or(0);
-                                            if let Some(focus_id) = cell_i.remove(item_id) {
-                                                clear_replies_to(&r, item_id);
-                                                save(&s);
-                                                let dom_id = TextTarget::FlowCell { side, row_id, col, item_id: focus_id }.id();
-                                                focus_item(&dom_id, was_index > 0);
+                                    <div class="item-tools-group">
+                                        {[(Mark::Dropped, "💤", "dropped"), (Mark::Extended, "→", "extended"), (Mark::Key, "⭐", "key")].into_iter().map(|(mark, icon, word)| {
+                                            view! {
+                                                <button type="button" class="item-tool"
+                                                    class:item-tool-on=move || item.mark.get() == mark
+                                                    aria-pressed=move || if item.mark.get() == mark { "true" } else { "false" }
+                                                    aria-label=move || format!("Mark sub-point {} as {word}", tracked_index() + 1)
+                                                    title=format!("{word} (Ctrl+D/E/K)")
+                                                    on:click={let s = state_i.clone(); let it = item; move |_| { toggle_item_mark(it, mark); save(&s); }}>{icon}<span class="item-tool-label">{word}</span></button>
                                             }
-                                        }}>"✕"</button>
+                                        }).collect_view()}
+                                    </div>
+                                    <div class="item-tools-group item-tools-right">
+                                        {let r = row_i.clone(); let s = state_i.clone(); move || {
+                                            next_visible_col(speaking_order.get(), side, col)
+                                                .filter(|_| !item.text.get().trim().is_empty())
+                                                .map(|_| view! {
+                                                    <button type="button" class="item-tool reply-tool"
+                                                        aria-label=move || format!("Reply to sub-point {} in the next speech", tracked_index() + 1)
+                                                        title="↳ Reply: start the answer in the next speech, linked to this sub-point"
+                                                        on:click={let r = r.clone(); let s = s.clone(); move |_| reply_in_next_column(&s, &r, side, col, item_id, speaking_order.get_untracked())}>"↳"<span class="item-tool-label">reply</span></button>
+                                                })
+                                        }}
+                                        <button type="button" class="item-tool item-tool-delete"
+                                            disabled=move || cell_i.items.get().len() <= 1
+                                            aria-label=move || format!("Remove sub-point {}", tracked_index() + 1)
+                                            title="Remove this sub-point (or Backspace on empty)"
+                                            on:click={let s = state_i.clone(); let r = row_i.clone(); move |_| {
+                                                let was_index = cell_i.index_of(item_id).unwrap_or(0);
+                                                if let Some(focus_id) = cell_i.remove(item_id) {
+                                                    clear_replies_to(&r, item_id);
+                                                    save(&s);
+                                                    let dom_id = TextTarget::FlowCell { side, row_id, col, item_id: focus_id }.id();
+                                                    focus_item(&dom_id, was_index > 0);
+                                                }
+                                            }}>"✕"</button>
+                                    </div>
                                 </div>
                             </div>
                         }

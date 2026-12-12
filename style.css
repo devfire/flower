@@ -266,9 +266,13 @@ button.fh-click { border: 2px solid transparent; cursor: pointer; text-align: le
 }
 .cell textarea:focus { outline: none; }
 .items { display: flex; flex-direction: column; gap: 4px; min-height: 62px; }
+/* Bottom action footer (grid row 2, full card width): keeps the textarea
+   free of a vertical tool stack and the card tight when claims stack up.
+   Status pills sit left; structural actions (reply/delete) sit right via
+   margin-left:auto, separated so ✕ can't be hit by mistake. */
 .item {
-  display: flex; gap: 4px; align-items: flex-start; border-radius: 10px;
-  padding: 2px 3px; margin: 0 -3px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 4px;
+  border-radius: 10px; padding: 2px 3px 0; margin: 0 -3px;
 }
 .item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .cell .item-input {
@@ -281,12 +285,24 @@ button.fh-click { border: 2px solid transparent; cursor: pointer; text-align: le
   color: var(--muted); cursor: pointer; padding: 0 3px; margin-top: 1px;
 }
 .item-num:hover { border-color: var(--blue-deep); color: var(--fg); }
-.item-tools { display: flex; flex-direction: column; gap: 2px; opacity: .35; flex: 0 0 auto; }
+.item-tools {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 4px;
+  min-height: 26px; margin-top: 2px; padding: 3px 0 2px;
+  border-top: 1px solid var(--border); opacity: .35;
+}
+.item-tools-group { display: flex; align-items: center; gap: 3px; }
+.item-tools-right { margin-left: auto; }
 .item:hover .item-tools, .item:focus-within .item-tools { opacity: 1; }
 .item-tool {
+  height: 22px; display: inline-flex; align-items: center; gap: 3px;
   border: 1.5px solid var(--border); background: #fff; border-radius: 999px;
-  font-size: .62rem; line-height: 1.2; padding: 2px 4px; cursor: pointer; color: var(--muted);
+  font-size: 11px; line-height: 1.2; padding: 2px 6px; cursor: pointer; color: var(--muted);
+  white-space: nowrap;
 }
+/* Icon-only by default; icon+label on hover/focus, and always when active. */
+.item-tool-label { display: none; font-weight: 800; text-transform: capitalize; }
+.item-tool:hover .item-tool-label, .item-tool:focus-visible .item-tool-label,
+.item-tool-on .item-tool-label { display: inline; }
 .item-tool:hover { border-color: var(--blue-deep); color: var(--fg); }
 .item-tool:disabled { opacity: .35; cursor: default; }
 .item-tool.item-tool-on { background: var(--fg); color: #fff; border-color: var(--fg); }
