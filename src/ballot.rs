@@ -152,7 +152,6 @@ fn feedback_copy_button(
 }
 
 fn ai_summary_output(
-    state: RoundState,
     openrouter_key: RwSignal<Option<ApiKey>>,
     copy_feedback: RwSignal<Option<&'static str>>,
     ai_summary: RwSignal<Option<Summary>>,
@@ -165,7 +164,6 @@ fn ai_summary_output(
                 view! { <span class="ai-hint" id="ai-summary-note">"Sends the full flow to OpenRouter three times: once for your Reason for Decision and once for each team. All three requests can use credits."</span> }.into_any()
             }}
             {move || ai_summary.with(|summary| summary.as_ref().map(|summary| {
-                let s = state.clone();
                 let sections = summary.iter().map(|(kind, result)| match result {
                     Ok(text) => view! {
                         <div class="ai-summary-box">
@@ -183,16 +181,6 @@ fn ai_summary_output(
                 view! {
                     {sections}
                     {both.then(|| feedback_copy_button(ai_summary, None, copy_feedback))}
-                    {summary.iter().any(|(kind, result)| *kind == FeedbackKind::Rfd && result.is_ok()).then(|| view! {
-                        <button class="btn btn-soft" on:click=move |_| {
-                            if let Some(text) = ai_summary.with_untracked(|value| value.as_ref().map(|v| feedback_text(v, Some(FeedbackKind::Rfd))))
-                                && !text.is_empty()
-                            {
-                                s.rfd.set(text);
-                                save(&s);
-                            }
-                        }>"Use as my reason for decision"</button>
-                    })}
                 }
             }))}
         </div>
@@ -255,7 +243,7 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
                     <button class="btn btn-soft" on:click=move |_| print_page()>"🖨️ Print flow + ballot"</button>
                     {ai_summary_button(state.clone(), openrouter_key, ai_summary, ai_busy)}
                 </div>
-                {ai_summary_output(state.clone(), openrouter_key, copy_feedback, ai_summary)}
+                {ai_summary_output(openrouter_key, copy_feedback, ai_summary)}
             </section>
     }
 }
