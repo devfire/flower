@@ -22,7 +22,7 @@ const KEYS_URL: &str = "https://openrouter.ai/api/v1/auth/keys";
 const CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
 /// Free-tier routing model: a connected account is still required (it
 /// owns the key), but summaries cost the judge nothing.
-const SUMMARY_MODEL: &str = "openrouter/free";
+const SUMMARY_MODEL: &str = "openai/gpt-6.2-sol";
 /// AI summary prompts, externalized to `prompts/` for easy editing;
 /// bundled at compile time (same pattern as `topics.json`). Edit those
 /// files — not Rust — to change the wording. `{round}` in the user
