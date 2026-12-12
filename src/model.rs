@@ -343,8 +343,8 @@ impl Default for RoundData {
             pro_team: String::new(),
             con_team: String::new(),
             speaking_order: SpeakingOrder::ProFirst,
-            pro_rows: vec![RowData::new(1, ""), RowData::new(2, "")],
-            con_rows: vec![RowData::new(3, ""), RowData::new(4, "")],
+            pro_rows: vec![RowData::new(1), RowData::new(2)],
+            con_rows: vec![RowData::new(3), RowData::new(4)],
             notes: String::new(),
             winner: None,
             rfd: String::new(),
@@ -366,7 +366,7 @@ impl RoundData {
         // complete flow (claims, answers, extensions, weighing) rather
         // than a mid-round snapshot. Con C2 stays the dropped argument
         // (💤 on its origin): its opponent cells record the absence.
-        let mut pro1 = RowData::new(10, "C1: Oceans 🌊");
+        let mut pro1 = RowData::new(10);
         "Plastic → oceans, harms sea life".clone_into(&mut pro1.cells[0].text);
         // Three separate attacks on C1, each its own sub-point: this is
         // the cell the summary must answer item by item.
@@ -383,7 +383,7 @@ impl RoundData {
         "Con sum: recycling + cleanup still answer C1".clone_into(&mut pro1.cells[5].text);
         "⚖️ FF: ocean harm is permanent — vote Pro on C1".clone_into(&mut pro1.cells[6].text);
         "⚖️ Con FF: costs outweigh a speculative ocean impact".clone_into(&mut pro1.cells[7].text);
-        let mut pro2 = RowData::new(11, "C2: Health 🧸");
+        let mut pro2 = RowData::new(11);
         "Microplastics → drinking water".clone_into(&mut pro2.cells[0].text);
         pro2.cells[0].mark = Mark::Key;
         "Con takeout: tap levels too low to matter".clone_into(&mut pro2.cells[1].text);
@@ -393,7 +393,7 @@ impl RoundData {
         "Con sum: filtration is cheap, a ban isn't".clone_into(&mut pro2.cells[5].text);
         "⚖️ FF: health harm is widespread + permanent".clone_into(&mut pro2.cells[6].text);
         "⚖️ Con FF: health risk is speculative, costs are real".clone_into(&mut pro2.cells[7].text);
-        let mut con1 = RowData::new(12, "C1: Economy 💰");
+        let mut con1 = RowData::new(12);
         "Pro takeout: shops adapt, paper scales cheap".clone_into(&mut con1.cells[0].text);
         "Ban → costs ↑ for small shops".clone_into(&mut con1.cells[1].text);
         "Shops adapt — paper is cheap now".clone_into(&mut con1.cells[2].text);
@@ -402,7 +402,7 @@ impl RoundData {
         "➜ Extend: small shops can't absorb the cost ↑".clone_into(&mut con1.cells[5].text);
         "⚖️ Pro FF: adaptation answers C1 economy".clone_into(&mut con1.cells[6].text);
         "⚖️ FF: economy harm is immediate — vote Con on C1".clone_into(&mut con1.cells[7].text);
-        let mut con2 = RowData::new(13, "C2: Alternatives 🌱");
+        let mut con2 = RowData::new(13);
         "Pro constructive: no answer to alternatives".clone_into(&mut con2.cells[0].text);
         "Compostables replace plastic".clone_into(&mut con2.cells[1].text);
         con2.cells[1].mark = Mark::Dropped;
@@ -580,8 +580,8 @@ mod tests {
     #[test]
     fn duplicate_row_ids_are_repaired_and_next_id_clamped_above_them() {
         let Some(round) = RoundData {
-            pro_rows: vec![RowData::new(2, "a"), RowData::new(2, "b")],
-            con_rows: vec![RowData::new(2, "c"), RowData::new(9, "d")],
+            pro_rows: vec![RowData::new(2), RowData::new(2)],
+            con_rows: vec![RowData::new(2), RowData::new(9)],
             next_id: 1,
             ..RoundData::default()
         }
@@ -722,7 +722,7 @@ mod tests {
     // GUIDE steps: 3 = Pro Rebuttal, 4 = Con Rebuttal, 5 = crossfire
     // after it, 7 = Con Summary, 8 = Grand Crossfire, 10 = Con Final Focus.
     fn pro_round(answer_col: Option<usize>) -> RoundData {
-        let mut row = RowData::new(1, "C1: Oceans");
+        let mut row = RowData::new(1);
         row.cells[0].text = "Plastic harms oceans".to_owned();
         if let Some(col) = answer_col {
             row.cells[col].text = "an answer".to_owned();
@@ -735,7 +735,7 @@ mod tests {
     }
 
     fn con_round(answer_col: Option<usize>) -> RoundData {
-        let mut row = RowData::new(1, "");
+        let mut row = RowData::new(1);
         row.cells[1].text = "Ban costs small shops".to_owned();
         if let Some(col) = answer_col {
             row.cells[col].text = "an answer".to_owned();
@@ -785,7 +785,7 @@ mod tests {
         whitespace.pro_rows[0].cells[3].text = "  \n ".to_owned();
         assert_eq!(whitespace.dropped_arguments(10).len(), 1);
         let blank = RoundData {
-            pro_rows: vec![RowData::new(1, "titled but unwritten")],
+            pro_rows: vec![RowData::new(1)],
             con_rows: Vec::new(),
             ..RoundData::default()
         };
@@ -1067,12 +1067,12 @@ mod tests {
     }
 
     fn con_first_round(pro_answer: Option<usize>, con_answer: Option<usize>) -> RoundData {
-        let mut pro = RowData::new(1, "C1: Oceans");
+        let mut pro = RowData::new(1);
         pro.cells[0].text = "Plastic harms oceans".to_owned();
         if let Some(col) = pro_answer {
             pro.cells[col].text = "an answer".to_owned();
         }
-        let mut con = RowData::new(2, "C1: Economy");
+        let mut con = RowData::new(2);
         con.cells[1].text = "Ban costs small shops".to_owned();
         if let Some(col) = con_answer {
             con.cells[col].text = "an answer".to_owned();
@@ -1132,7 +1132,7 @@ mod tests {
             (SpeakingOrder::ProFirst, "Pro Constructive"),
             (SpeakingOrder::ConFirst, "Con Constructive"),
         ] {
-            let mut row = RowData::new(1, "C1: Oceans");
+            let mut row = RowData::new(1);
             row.cells[0].mark = Mark::Key;
             row.cells[1].mark = Mark::Key;
             let round = RoundData {

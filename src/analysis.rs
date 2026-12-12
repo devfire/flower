@@ -379,7 +379,6 @@ mod tests {
         // contention, Pro Summary (4) stays blank, and clicking
         // Con Summary makes the omission visible.
         let row = make_row(
-            "",
             &[(0, "Plastic harms oceans"), (3, "Recycling answers it")],
             &[],
         );
@@ -402,20 +401,20 @@ mod tests {
     #[test]
     fn unanswered_needs_a_blank_unmarked_cell_an_origin_and_an_attack() {
         let base = [(0, "Claim"), (3, "Attack")];
-        let filled = make_row("", &[(0, "Claim"), (3, "Attack"), (4, "Extension")], &[]);
+        let filled = make_row(&[(0, "Claim"), (3, "Attack"), (4, "Extension")], &[]);
         assert!(
             !filled.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, Some(CON_SUMMARY_STEP))
                 [4]
             .unanswered
         );
-        let marked = make_row("", &base, &[(4, Mark::Dropped)]);
+        let marked = make_row(&base, &[(4, Mark::Dropped)]);
         assert!(
             !marked.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, Some(CON_SUMMARY_STEP))
                 [4]
             .unanswered,
             "explicit mark already classified it"
         );
-        let no_attack = make_row("", &[(0, "Claim")], &[]);
+        let no_attack = make_row(&[(0, "Claim")], &[]);
         assert!(
             !no_attack.cell_propagations(
                 Side::Pro,
@@ -424,7 +423,7 @@ mod tests {
             )[4]
             .unanswered
         );
-        let no_origin = make_row("", &[(3, "Attack")], &[]);
+        let no_origin = make_row(&[(3, "Attack")], &[]);
         assert!(
             !no_origin.cell_propagations(
                 Side::Pro,
@@ -436,7 +435,7 @@ mod tests {
         // (A row with no Constructive text is not yet a contention: see
         // `no_origin` above.)
         // No guided step (print sheet): timing unknown, never inferred.
-        let row = make_row("", &base, &[]);
+        let row = make_row(&base, &[]);
         assert!(!row.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None)[4].unanswered);
     }
 
@@ -444,7 +443,7 @@ mod tests {
     fn unanswered_mirrors_when_con_speaks_first() {
         // ConFirst guide step 7 is Pro Summary; Con Summary (5) is
         // over by then, and Pro Rebuttal (2) attacked the Con row.
-        let row = make_row("", &[(1, "Con claim"), (2, "Pro attack")], &[]);
+        let row = make_row(&[(1, "Con claim"), (2, "Pro attack")], &[]);
         let props =
             row.cell_propagations(Side::Con, SpeakingOrder::ConFirst, Some(CON_SUMMARY_STEP));
         assert!(props[5].unanswered);
@@ -456,7 +455,7 @@ mod tests {
     fn blank_final_focus_after_opponent_summary_is_unanswered() {
         // Only Con Summary (5) attacked; Pro rebuttal/summary cells
         // are blank. By Con Final Focus, Pro Final Focus (6) is over.
-        let row = make_row("", &[(0, "Claim"), (5, "Con weighing")], &[]);
+        let row = make_row(&[(0, "Claim"), (5, "Con weighing")], &[]);
         let props = row.cell_propagations(
             Side::Pro,
             SpeakingOrder::ProFirst,
@@ -468,7 +467,7 @@ mod tests {
     #[test]
     fn extended_thread_spans_first_to_last_extended_visible_cell() {
         // ProFirst/Pro visible order: 0, 3, 4, 5, 6, 7.
-        let row = make_row("", &[], &[(4, Mark::Extended), (6, Mark::Extended)]);
+        let row = make_row(&[], &[(4, Mark::Extended), (6, Mark::Extended)]);
         let props = row.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None);
         assert_eq!(props[4].thread, ThreadPosition::Start);
         assert_eq!(
@@ -486,7 +485,7 @@ mod tests {
 
     #[test]
     fn extended_thread_stops_at_summary_when_final_focus_is_not_extended() {
-        let row = make_row("", &[], &[(4, Mark::Extended)]);
+        let row = make_row(&[], &[(4, Mark::Extended)]);
         let props = row.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None);
         assert_eq!(props[4].thread, ThreadPosition::Single);
         assert_eq!(
@@ -494,7 +493,7 @@ mod tests {
             ThreadPosition::Outside,
             "did not survive to Final Focus"
         );
-        let none = make_row("", &[], &[]);
+        let none = make_row(&[], &[]);
         assert!(
             none.cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None)
                 .iter()
@@ -502,7 +501,7 @@ mod tests {
         );
         // Column 2 (Pro Rebuttal) is hidden on the Pro sheet when Pro
         // speaks first, so its mark cannot start a thread there.
-        let hidden = make_row("", &[], &[(2, Mark::Extended)]);
+        let hidden = make_row(&[], &[(2, Mark::Extended)]);
         assert!(
             hidden
                 .cell_propagations(Side::Pro, SpeakingOrder::ProFirst, None)
