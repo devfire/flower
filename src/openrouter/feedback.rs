@@ -24,12 +24,8 @@ struct Message {
     content: Option<String>,
 }
 
-/// Keep failures out of the Markdown copied into the ballot.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Summary {
-    pub text: Option<String>,
-    pub error: Option<String>,
-}
+/// Independent results in ballot order, including any per-team failures.
+pub type Summary = [(Side, Result<String, String>); 2];
 
 pub async fn summarize(key: &ApiKey, round: &RoundData) -> Summary {
     generate(&summary_prompt(round), async |body| {
@@ -63,24 +59,7 @@ async fn generate(round: &str, send: impl AsyncFn(&Value) -> Result<String, Stri
     };
 
     let (pro, con) = join(critique(Side::Pro), critique(Side::Con)).await;
-    match (pro, con) {
-        (Ok(pro), Ok(con)) => Summary {
-            text: Some(format!("{pro}\n\n{con}")),
-            error: None,
-        },
-        (Ok(pro), Err(error)) => Summary {
-            text: Some(pro),
-            error: Some(format!("Con: {error}")),
-        },
-        (Err(error), Ok(con)) => Summary {
-            text: Some(con),
-            error: Some(format!("Pro: {error}")),
-        },
-        (Err(pro), Err(con)) => Summary {
-            text: None,
-            error: Some(format!("Pro: {pro} · Con: {con}")),
-        },
-    }
+    [(Side::Pro, pro), (Side::Con, con)]
 }
 
 #[cfg(test)]
@@ -109,10 +88,10 @@ mod tests {
         .now_or_never();
         assert_eq!(
             result,
-            Some(Summary {
-                text: Some("## For Pro\n\nExtend oceans.\n\n## For Con\n\nWeigh costs.".into()),
-                error: None,
-            })
+            Some([
+                (Side::Pro, Ok("## For Pro\n\nExtend oceans.".into())),
+                (Side::Con, Ok("## For Con\n\nWeigh costs.".into())),
+            ])
         );
     }
 
@@ -144,10 +123,10 @@ mod tests {
         .now_or_never();
         assert_eq!(
             result,
-            Some(Summary {
-                text: Some("## For Con\n\nWeigh costs.".into()),
-                error: Some("Pro: No credits".into()),
-            })
+            Some([
+                (Side::Pro, Err("No credits".into())),
+                (Side::Con, Ok("## For Con\n\nWeigh costs.".into())),
+            ])
         );
     }
 }

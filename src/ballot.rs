@@ -2,7 +2,7 @@
 
 use crate::markdown::{plain_text, render_markdown};
 use crate::model::{DroppedArgument, Side};
-use crate::openrouter::{self, ApiKey};
+use crate::openrouter::{self, ApiKey, Summary};
 use crate::shorthand::{InsertCtx, TextTarget};
 use crate::state::{RoundState, copy_text, print_page, save};
 use leptos::prelude::*;
@@ -80,9 +80,8 @@ pub(crate) struct BallotProps {
 fn ai_summary_button(
     state: RoundState,
     openrouter_key: RwSignal<Option<ApiKey>>,
-    ai_summary: RwSignal<Option<String>>,
+    ai_summary: RwSignal<Option<Summary>>,
     ai_busy: RwSignal<bool>,
-    ai_error: RwSignal<Option<String>>,
 ) -> impl IntoView {
     let st_click = state;
     view! {
@@ -91,11 +90,10 @@ fn ai_summary_button(
                     let Some(key) = openrouter_key.get_untracked() else { return };
                     let round = st_click.snapshot();
                     ai_busy.set(true);
-                    ai_error.set(None);
+                    ai_summary.set(None);
                     spawn_local(async move {
                         let summary = openrouter::summarize(&key, &round).await;
-                        ai_summary.set(summary.text);
-                        ai_error.set(summary.error);
+                        ai_summary.set(Some(summary));
                         ai_busy.set(false);
                     });
                 }>
@@ -104,12 +102,50 @@ fn ai_summary_button(
     }
 }
 
+fn feedback_text(summary: &Summary, team: Option<Side>) -> String {
+    let mut text = String::new();
+    for (side, result) in summary {
+        if team.is_some_and(|target| target != *side) {
+            continue;
+        }
+        if let Ok(markdown) = result {
+            let section = plain_text(markdown);
+            if text.is_empty() {
+                text = section;
+            } else {
+                text.push_str("\n\n");
+                text.push_str(&section);
+            }
+        }
+    }
+    text
+}
+
+fn feedback_copy_button(
+    summary: RwSignal<Option<Summary>>,
+    team: Option<Side>,
+    status: RwSignal<Option<&'static str>>,
+) -> impl IntoView {
+    let (label, copied) = match team {
+        Some(Side::Pro) => ("Copy Pro feedback", "Pro feedback copied"),
+        Some(Side::Con) => ("Copy Con feedback", "Con feedback copied"),
+        None => ("Copy both", "Both copied"),
+    };
+    view! {
+        <button class="btn btn-soft" on:click=move |_| {
+            let Some(text) = summary.with_untracked(|s| s.as_ref().map(|s| feedback_text(s, team))) else { return };
+            spawn_local(async move {
+                status.set(Some(if copy_text(&text).await { copied } else { "Copy failed — clipboard blocked by the browser" }));
+            });
+        }>{label}</button>
+    }
+}
+
 fn ai_summary_output(
     state: RoundState,
     openrouter_key: RwSignal<Option<ApiKey>>,
     copy_feedback: RwSignal<Option<&'static str>>,
-    ai_summary: RwSignal<Option<String>>,
-    ai_error: RwSignal<Option<String>>,
+    ai_summary: RwSignal<Option<Summary>>,
 ) -> impl IntoView {
     view! {
         <div class="ai-summary no-print">
@@ -118,28 +154,35 @@ fn ai_summary_output(
             } else {
                 view! { <span class="ai-hint" id="ai-summary-note">"Sends the full flow to OpenRouter twice, once for Pro and once for Con. Both requests can use credits."</span> }.into_any()
             }}
-            {move || ai_error.get().map(|e| view! { <p class="ai-error" role="alert">{format!("⚠️ {e}")}</p> })}
-            {move || ai_summary.get().map(|text| {
-                // Copy gets raw plain text, not the model's Markdown;
-                // the on-page view still renders Markdown via for_rfd.
-                let for_copy = plain_text(&text);
-                let for_rfd = text;
+            {move || ai_summary.with(|summary| summary.as_ref().map(|summary| {
                 let s = state.clone();
-                view! {
-                    <div class="ai-summary-box">
-                        <div class="ai-summary-body" inner_html=render_markdown(&for_rfd)></div>
-                        <div class="ballot-actions">
-                            <button class="btn btn-soft" on:click=move |_| {
-                                let text = for_copy.clone();
-                                spawn_local(async move {
-                                    copy_feedback.set(Some(if copy_text(&text).await { "Copied ✓" } else { "⚠️ Copy failed — clipboard blocked by the browser" }));
-                                });
-                            }>"📋 Copy AI summary"</button>
-                            <button class="btn btn-soft" on:click=move |_| { s.rfd.set(plain_text(&for_rfd)); save(&s); }>"Use as my reason for decision"</button>
+                let sections = summary.iter().map(|(side, result)| match result {
+                    Ok(text) => view! {
+                        <div class="ai-summary-box">
+                            <div class="ai-summary-body" inner_html=render_markdown(text)></div>
+                            <div class="ballot-actions">
+                                {feedback_copy_button(ai_summary, Some(*side), copy_feedback)}
+                            </div>
                         </div>
-                    </div>
+                    }.into_any(),
+                    Err(error) => view! {
+                        <p class="ai-error" role="alert">{format!("{}: {error}", side.label())}</p>
+                    }.into_any(),
+                }).collect_view();
+                let both = summary.iter().all(|(_, result)| result.is_ok());
+                view! {
+                    {sections}
+                    {both.then(|| feedback_copy_button(ai_summary, None, copy_feedback))}
+                    {summary.iter().any(|(_, result)| result.is_ok()).then(|| view! {
+                        <button class="btn btn-soft" on:click=move |_| {
+                            if let Some(text) = ai_summary.with_untracked(|value| value.as_ref().map(|v| feedback_text(v, None))) {
+                                s.rfd.set(text);
+                                save(&s);
+                            }
+                        }>"Use as my reason for decision"</button>
+                    })}
                 }
-            })}
+            }))}
         </div>
     }
 }
@@ -153,9 +196,8 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
         openrouter_key,
     } = props;
     let st_export = state.clone();
-    let ai_summary = RwSignal::new(None::<String>);
+    let ai_summary = RwSignal::new(None::<Summary>);
     let ai_busy = RwSignal::new(false);
-    let ai_error = RwSignal::new(None::<String>);
     view! {
             <section class="card ballot-card">
                 <h2>"3 · Your decision" </h2>
@@ -199,9 +241,9 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
                     }>"📋 Copy decision summary"</button>
                     <span class="copy-feedback" role="status" aria-live="polite">{move || copy_feedback.get().unwrap_or("")}</span>
                     <button class="btn btn-soft" on:click=move |_| print_page()>"🖨️ Print flow + ballot"</button>
-                    {ai_summary_button(state.clone(), openrouter_key, ai_summary, ai_busy, ai_error)}
+                    {ai_summary_button(state.clone(), openrouter_key, ai_summary, ai_busy)}
                 </div>
-                {ai_summary_output(state.clone(), openrouter_key, copy_feedback, ai_summary, ai_error)}
+                {ai_summary_output(state.clone(), openrouter_key, copy_feedback, ai_summary)}
             </section>
     }
 }
@@ -210,6 +252,25 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
 mod tests {
     use super::*;
     use crate::model::RoundData;
+
+    #[test]
+    fn team_copy_uses_response_boundaries_not_markdown_headings() {
+        let summary = [
+            (
+                Side::Pro,
+                Ok("## For Pro\n\n**Extend**\n\n## For Con\n\nRebuttal".into()),
+            ),
+            (Side::Con, Ok("## For Con\n\nWeigh `costs`".into())),
+        ];
+        assert_eq!(
+            feedback_text(&summary, Some(Side::Pro)),
+            "For Pro\nExtend\nFor Con\nRebuttal"
+        );
+        assert_eq!(
+            feedback_text(&summary, Some(Side::Con)),
+            "For Con\nWeigh costs"
+        );
+    }
 
     #[test]
     fn copied_decision_text_is_plain_not_markdown() {
