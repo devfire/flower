@@ -290,7 +290,7 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
                     Some(w) => format!("Winner: {}", w.label()),
                 }}</p>
                 <label class="field">
-                    <span>"Reason for decision (say it in plain words — debaters learn from this!) 🗣️"</span>
+                    <span>"Reason for decision (say it in plain words — debaters learn from this!)"</span>
                     <textarea class="big-notes" rows="4" aria-label="Reason for decision"
                         placeholder="“I voted ___ because the ___ argument was dropped / extended / weighed better when…”"
                         prop:value=move || state.rfd.get()
