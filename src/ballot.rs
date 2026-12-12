@@ -2,7 +2,7 @@
 
 use crate::markdown::{plain_text, render_markdown};
 use crate::model::{DroppedArgument, Side};
-use crate::openrouter::{self, ApiKey, Summary};
+use crate::openrouter::{self, ApiKey, FeedbackKind, Summary};
 use crate::shorthand::{InsertCtx, TextTarget};
 use crate::state::{RoundState, copy_text, print_page, save};
 use leptos::prelude::*;
@@ -102,14 +102,23 @@ fn ai_summary_button(
     }
 }
 
-fn feedback_text(summary: &Summary, team: Option<Side>) -> String {
+fn feedback_text(summary: &Summary, kind: Option<FeedbackKind>) -> String {
     let mut text = String::new();
-    for (side, result) in summary {
-        if team.is_some_and(|target| target != *side) {
+    for (section_kind, result) in summary {
+        if kind.is_some_and(|target| target != *section_kind) {
             continue;
         }
         if let Ok(markdown) = result {
             let section = plain_text(markdown);
+            // The RFD heading is display-only: copied RFD text goes into
+            // Tabroom's dedicated RFD box, which needs no heading.
+            let section = match *section_kind {
+                FeedbackKind::Rfd => section
+                    .strip_prefix("Reason for decision\n")
+                    .unwrap_or(&section)
+                    .to_owned(),
+                FeedbackKind::Pro | FeedbackKind::Con => section,
+            };
             if text.is_empty() {
                 text = section;
             } else {
@@ -123,17 +132,18 @@ fn feedback_text(summary: &Summary, team: Option<Side>) -> String {
 
 fn feedback_copy_button(
     summary: RwSignal<Option<Summary>>,
-    team: Option<Side>,
+    kind: Option<FeedbackKind>,
     status: RwSignal<Option<&'static str>>,
 ) -> impl IntoView {
-    let (label, copied) = match team {
-        Some(Side::Pro) => ("Copy Pro feedback", "Pro feedback copied"),
-        Some(Side::Con) => ("Copy Con feedback", "Con feedback copied"),
-        None => ("Copy both", "Both copied"),
+    let (label, copied) = match kind {
+        Some(FeedbackKind::Rfd) => ("Copy RFD", "RFD copied"),
+        Some(FeedbackKind::Pro) => ("Copy Pro feedback", "Pro feedback copied"),
+        Some(FeedbackKind::Con) => ("Copy Con feedback", "Con feedback copied"),
+        None => ("Copy all", "All copied"),
     };
     view! {
         <button class="btn btn-soft" on:click=move |_| {
-            let Some(text) = summary.with_untracked(|s| s.as_ref().map(|s| feedback_text(s, team))) else { return };
+            let Some(text) = summary.with_untracked(|s| s.as_ref().map(|s| feedback_text(s, kind))) else { return };
             spawn_local(async move {
                 status.set(Some(if copy_text(&text).await { copied } else { "Copy failed — clipboard blocked by the browser" }));
             });
@@ -150,32 +160,34 @@ fn ai_summary_output(
     view! {
         <div class="ai-summary no-print">
             {move || if openrouter_key.get().is_none() {
-                view! { <span class="ai-hint" id="ai-summary-note">"Connect to OpenRouter at the top of the page. Each summary uses two requests on your account, one per team."</span> }.into_any()
+                view! { <span class="ai-hint" id="ai-summary-note">"Connect to OpenRouter at the top of the page. Each summary uses three requests on your account: one for your Reason for Decision, one per team."</span> }.into_any()
             } else {
-                view! { <span class="ai-hint" id="ai-summary-note">"Sends the full flow to OpenRouter twice, once for Pro and once for Con. Both requests can use credits."</span> }.into_any()
+                view! { <span class="ai-hint" id="ai-summary-note">"Sends the full flow to OpenRouter three times: once for your Reason for Decision and once for each team. All three requests can use credits."</span> }.into_any()
             }}
             {move || ai_summary.with(|summary| summary.as_ref().map(|summary| {
                 let s = state.clone();
-                let sections = summary.iter().map(|(side, result)| match result {
+                let sections = summary.iter().map(|(kind, result)| match result {
                     Ok(text) => view! {
                         <div class="ai-summary-box">
                             <div class="ai-summary-body" inner_html=render_markdown(text)></div>
                             <div class="ballot-actions">
-                                {feedback_copy_button(ai_summary, Some(*side), copy_feedback)}
+                                {feedback_copy_button(ai_summary, Some(*kind), copy_feedback)}
                             </div>
                         </div>
                     }.into_any(),
                     Err(error) => view! {
-                        <p class="ai-error" role="alert">{format!("{}: {error}", side.label())}</p>
+                        <p class="ai-error" role="alert">{format!("{}: {error}", kind.heading())}</p>
                     }.into_any(),
                 }).collect_view();
                 let both = summary.iter().all(|(_, result)| result.is_ok());
                 view! {
                     {sections}
                     {both.then(|| feedback_copy_button(ai_summary, None, copy_feedback))}
-                    {summary.iter().any(|(_, result)| result.is_ok()).then(|| view! {
+                    {summary.iter().any(|(kind, result)| *kind == FeedbackKind::Rfd && result.is_ok()).then(|| view! {
                         <button class="btn btn-soft" on:click=move |_| {
-                            if let Some(text) = ai_summary.with_untracked(|value| value.as_ref().map(|v| feedback_text(v, None))) {
+                            if let Some(text) = ai_summary.with_untracked(|value| value.as_ref().map(|v| feedback_text(v, Some(FeedbackKind::Rfd))))
+                                && !text.is_empty()
+                            {
                                 s.rfd.set(text);
                                 save(&s);
                             }
@@ -254,21 +266,33 @@ mod tests {
     use crate::model::RoundData;
 
     #[test]
-    fn team_copy_uses_response_boundaries_not_markdown_headings() {
+    fn section_copy_uses_response_boundaries_and_rfd_copy_drops_its_heading() {
         let summary = [
             (
-                Side::Pro,
+                FeedbackKind::Rfd,
+                Ok("## Reason for decision\n\nPro won on weighing.".into()),
+            ),
+            (
+                FeedbackKind::Pro,
                 Ok("## For Pro\n\n**Extend**\n\n## For Con\n\nRebuttal".into()),
             ),
-            (Side::Con, Ok("## For Con\n\nWeigh `costs`".into())),
+            (FeedbackKind::Con, Ok("## For Con\n\nWeigh `costs`".into())),
         ];
         assert_eq!(
-            feedback_text(&summary, Some(Side::Pro)),
+            feedback_text(&summary, Some(FeedbackKind::Rfd)),
+            "Pro won on weighing."
+        );
+        assert_eq!(
+            feedback_text(&summary, Some(FeedbackKind::Pro)),
             "For Pro\nExtend\nFor Con\nRebuttal"
         );
         assert_eq!(
-            feedback_text(&summary, Some(Side::Con)),
+            feedback_text(&summary, Some(FeedbackKind::Con)),
             "For Con\nWeigh costs"
+        );
+        assert_eq!(
+            feedback_text(&summary, None),
+            "Pro won on weighing.\n\nFor Pro\nExtend\nFor Con\nRebuttal\n\nFor Con\nWeigh costs"
         );
     }
 

@@ -22,7 +22,7 @@ const KEYS_URL: &str = "https://openrouter.ai/api/v1/auth/keys";
 const CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
 
 mod feedback;
-pub use feedback::{Summary, summarize};
+pub use feedback::{FeedbackKind, Summary, summarize};
 
 const KEY_STORAGE: &str = "flower-openrouter-key";
 const VERIFIER_STORAGE: &str = "flower-openrouter-verifier";

@@ -13,7 +13,7 @@ lay judges who want to flow but don't really know how yet. Based on the NSDA
 - ✂️ Tap-to-insert **shorthand cheat sheet**, notes, guided decision ballot
 - 🎀 **Resolution pre-filled** with the current NSDA Public Forum topic (extracted at build time into `topics.json`; a saved/typed topic is never overwritten — a newer NSDA wording is only offered, and the bundled fallback works offline)
 - 💾 Auto-saves in your browser (localStorage) — nothing leaves your device unless you request an AI summary
-- ✨ Optional **AI round summary**: "Connect to OpenRouter" (top of page) signs you in with your own OpenRouter account (OAuth PKCE); the key stays in `sessionStorage` for that tab only, and section 3 sends the full flow in two parallel requests on your account, one for Pro feedback and one for Con. Both requests can use credits.
+- ✨ Optional **AI round summary**: "Connect to OpenRouter" (top of page) signs you in with your own OpenRouter account (OAuth PKCE); the key stays in `sessionStorage` for that tab only, and section 3 sends the full flow in three parallel requests on your account: one drafting your Reason for Decision (shown first, for Tabroom's dedicated RFD box), one for Pro feedback and one for Con. All three requests can use credits.
 - 🖨️ Print / save-PDF prints both sheets + the ballot, like the two paper pages
 
 ## Run it locally
@@ -53,6 +53,7 @@ No server or database: it's a fully static WASM site. The only API key is the op
 | `src/shorthand.rs` | Shorthand-chip insertion into flow cells / notes |
 | `topics.json` | Last bundled NSDA PF resolution (fallback; refreshed at deploy time) |
 | `prompts/summary.md` | Shared feedback prompt. `{side}` is Pro or Con; `{round}` includes both sheets, notes and the decision. |
+| `prompts/rfd.md` | Reason-for-Decision draft prompt (first AI box, for Tabroom's RFD box). `{round}` as above. |
 | `scripts/fetch_nsda_topic.py` | Build-time NSDA topics-page extraction (+ offline tests in `scripts/test_fetch_nsda_topic.py`) |
 | `style.css` | Kawaii pastel theme, responsive + print styles |
 | `index.html` | Trunk entry page |
