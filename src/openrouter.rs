@@ -10,6 +10,7 @@
 use std::fmt;
 use std::fmt::Write as _;
 
+use gloo_timers::callback::Timeout;
 use serde::Deserialize;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
@@ -20,6 +21,12 @@ use crate::model::{RoundData, SPEECH_COLS};
 const AUTH_URL: &str = "https://openrouter.ai/auth";
 const KEYS_URL: &str = "https://openrouter.ai/api/v1/auth/keys";
 const CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
+/// Chat completions generate long feedback; bound them so a stalled
+/// request aborts instead of locking the summary button forever (#47).
+const CHAT_TIMEOUT_MS: u32 = 60_000;
+/// The one-time OAuth key exchange is a small JSON reply.
+const KEY_EXCHANGE_TIMEOUT_MS: u32 = 15_000;
+const TIMED_OUT: &str = "OpenRouter took too long — request timed out, try again";
 
 mod feedback;
 pub use feedback::{FeedbackKind, Summary, summarize};
@@ -236,7 +243,7 @@ pub async fn handle_callback() -> Result<Option<ApiKey>, String> {
         "code_verifier": verifier,
         "code_challenge_method": "S256",
     });
-    let text = post_json(KEYS_URL, None, &body).await?;
+    let text = post_json(KEYS_URL, None, &body, KEY_EXCHANGE_TIMEOUT_MS).await?;
     let reply: KeyReply = serde_json::from_str(&text)
         .map_err(|_| "OpenRouter sent an unreadable reply — try connecting again.".to_owned())?;
     let key = reply
@@ -260,6 +267,7 @@ async fn post_json(
     url: &str,
     key: Option<&ApiKey>,
     body: &serde_json::Value,
+    timeout_ms: u32,
 ) -> Result<String, String> {
     let window = web_sys::window().ok_or("no browser window")?;
     let headers =
@@ -276,13 +284,29 @@ async fn post_json(
             let _ = headers.append("HTTP-Referer", &origin);
         }
     }
+    // Bound the whole request (headers + body): aborting at timeout_ms
+    // rejects the fetch/body promises below instead of hanging forever,
+    // which would leave `ai_busy` set in the ballot UI (#47). The timer
+    // is dropped (cancelling it) once the body has been read.
+    let controller = web_sys::AbortController::new()
+        .map_err(|_| "browser refused request controls".to_owned())?;
+    let signal = controller.signal();
+    let aborter = controller.clone();
+    let timeout = Timeout::new(timeout_ms, move || aborter.abort());
     let init = web_sys::RequestInit::new();
     init.set_method("POST");
     init.set_headers(&headers);
     init.set_body(&JsValue::from_str(&body.to_string()));
+    init.set_signal(Some(&signal));
     let response: web_sys::Response = JsFuture::from(window.fetch_with_str_and_init(url, &init))
         .await
-        .map_err(|_| "couldn't reach OpenRouter — check your connection".to_owned())?
+        .map_err(|_| {
+            if signal.aborted() {
+                TIMED_OUT.to_owned()
+            } else {
+                "couldn't reach OpenRouter — check your connection".to_owned()
+            }
+        })?
         .dyn_into()
         .map_err(|_| "OpenRouter sent an unreadable reply".to_owned())?;
     let text = JsFuture::from(
@@ -290,10 +314,14 @@ async fn post_json(
             .text()
             .map_err(|_| "OpenRouter sent an unreadable reply".to_owned())?,
     )
-    .await
-    .ok()
-    .and_then(|v| v.as_string())
-    .unwrap_or_default();
+    .await;
+    let text = match text {
+        Ok(value) => value.as_string().unwrap_or_default(),
+        Err(_) if signal.aborted() => return Err(TIMED_OUT.to_owned()),
+        Err(_) => String::new(),
+    };
+    // Headers and body arrived: cancel the pending abort.
+    drop(timeout);
     if response.ok() {
         Ok(text)
     } else {

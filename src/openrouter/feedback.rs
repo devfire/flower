@@ -5,7 +5,7 @@ use futures_util::future::join;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{ApiKey, CHAT_URL, post_json, summary_prompt};
+use super::{ApiKey, CHAT_TIMEOUT_MS, CHAT_URL, post_json, summary_prompt};
 use crate::model::{RoundData, Side};
 
 const SUMMARY_MODEL: &str = "openai/gpt-6-luna";
@@ -52,7 +52,7 @@ pub type Summary = [(FeedbackKind, Result<String, String>); 3];
 
 pub async fn summarize(key: &ApiKey, round: &RoundData) -> Summary {
     generate(&summary_prompt(round), async |body| {
-        post_json(CHAT_URL, Some(key), body).await
+        post_json(CHAT_URL, Some(key), body, CHAT_TIMEOUT_MS).await
     })
     .await
 }
