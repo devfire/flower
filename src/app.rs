@@ -444,7 +444,7 @@ pub fn App() -> impl IntoView {
             })}
             // ---------- Flow sheets ----------
             <section class="card flow-card">
-                <h2><span class="card-ico">""</span> "2 · Your flow" </h2>
+                <h2 class="no-print"><span class="card-ico">""</span> "2 · Your flow" </h2>
                 <div class="flow-controls no-print">
                     <label class="focus-toggle">
                         <input type="checkbox" prop:checked=move || focus_mode.get()
@@ -494,7 +494,8 @@ pub fn App() -> impl IntoView {
                 // The Both view simply shows both mounts stacked in DOM
                 // order (Pro over Con) with the divider between them, so
                 // switching views never remounts a textarea either.
-                <div class:sheet-hidden=move || !tab.get().shows(Side::Pro)>
+                <div class="sheet-wrap" class:sheet-hidden=move || !tab.get().shows(Side::Pro)>
+                    <h2 class="print-only">"Pro flow"</h2>
                     <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=Some(current_col) guide_step=Some(guide_step) focus_mode=focus_mode interactive=true on_speech_click=Some(on_speech_click) />
                 </div>
                 <div class="sheet-divider no-print" class:sheet-hidden=move || !tab.get().is_both()
@@ -503,19 +504,15 @@ pub fn App() -> impl IntoView {
                     <span class="sheet-divider-line" aria-hidden="true"></span>
                     <span class="sheet-divider-tag sheet-divider-con">"Con case ↓"</span>
                 </div>
-                <div class:sheet-hidden=move || !tab.get().shows(Side::Con)>
+                <div class="sheet-wrap sheet-con" class:sheet-hidden=move || !tab.get().shows(Side::Con)>
+                    <h2 class="print-only">"Con flow"</h2>
                     <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=Some(current_col) guide_step=Some(guide_step) focus_mode=focus_mode interactive=true on_speech_click=Some(on_speech_click) />
                 </div>
 
                             </section>
 
-            // Print-only: both sheets, like the two paper pages.
-            <section class="card print-only">
-                <h2>"Pro flow"</h2>
-                <FlowSheet state=st_flow.clone() side=Side::Pro speaking_order=speaking_order current_col=None guide_step=None focus_mode=focus_mode interactive=false on_speech_click=None />
-                <h2 style="margin-top:20px">"Con flow"</h2>
-                <FlowSheet state=st_flow.clone() side=Side::Con speaking_order=speaking_order current_col=None guide_step=None focus_mode=focus_mode interactive=false on_speech_click=None />
-            </section>
+            // Print reuses the interactive sheet mounts above (see the
+            // @media print block in style.css) — no duplicate print sheets.
 
             // ---------- Notes ----------
             <section class="card notes-card">

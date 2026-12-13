@@ -461,13 +461,16 @@ button.fh-click { border: 2px solid transparent; cursor: pointer; text-align: le
 /* ---------- print: the paper flow, both sheets ---------- */
 @page { size: landscape; margin: 8mm; }
 @media print {
-  .no-print, .hero-actions, .tabs, .cell-marks, .row-del, .add-row { display: none !important; }
+  .no-print, .hero-actions, .tabs, .fh-badge, .cell-marks, .row-del, .add-row { display: none !important; }
   /* Bubble + timer are display:none above; give the fields the full width. */
   .setup-layout { grid-template-columns: 1fr; }
-  .print-only { display: block !important; break-inside: auto; }
-  /* Each sheet starts its own landscape page, like the two paper pages. */
-  .print-only h2:not(:first-of-type) { break-before: page; }
-  .flow-card { display: none !important; }
+  .print-only { display: block !important; }
+  /* Both interactive sheets print — the tab hides one only on screen —
+     each starting its own landscape page, like the two paper pages.
+     The flow card must not avoid breaks, or the Con page break is lost. */
+  .sheet-wrap.sheet-hidden { display: block !important; }
+  .sheet-con { break-before: page; }
+  .card.flow-card { break-inside: auto; }
   body { background: #fff; font-size: 9pt; }
   .page { max-width: none; padding: 0; gap: 8px; }
   .card, .hero { box-shadow: none; border-color: #ccc; break-inside: avoid; padding: 10px; }
