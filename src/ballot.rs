@@ -275,7 +275,7 @@ pub(crate) fn ballot_card(props: BallotProps) -> impl IntoView {
                 <ol class="ballot-qs">
                     <li>"Which arguments were " <b>"answered the least"</b> " (💤 dropped or weakly answered)?"</li>
                     <li>"Which side " <b>"extended"</b> " ➜ their arguments into Summary & Final Focus?"</li>
-                    <li>"In Final Focus, who gave the better " <b>"weighing"</b> " ⚖️ — bigger, sooner, or more likely impact?"</li>
+                    <li>"In Final Focus, who gave the better " <b>"weighing"</b> " bigger, sooner, or more likely impact?"</li>
                 </ol>
                 <DroppedHints state=state.clone() step=step />
                 <div class="winner-row no-print">
